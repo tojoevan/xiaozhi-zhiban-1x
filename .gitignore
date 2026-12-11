@@ -1,0 +1,10 @@
+# 设备固件留档含闭源 so 与授权凭据，不进公开仓库
+firmware/libsair_asr.so
+firmware/libsair_asr_patched.so
+firmware/saveprofile.txt
+firmware/test.sh
+
+# Python / 编辑器临时文件
+__pycache__/
+*.pyc
+.DS_Store
