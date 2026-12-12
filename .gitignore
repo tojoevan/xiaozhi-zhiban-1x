@@ -14,3 +14,6 @@ toolchain/
 __pycache__/
 *.pyc
 .DS_Store
+
+# WorkBuddy 项目记忆（本地，不入库）
+.workbuddy/
