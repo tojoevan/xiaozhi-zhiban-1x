@@ -28,7 +28,7 @@
 >
 > **构建方式**：本地交叉编译（`device/assistant/build.sh`、`device/xwebd/build.sh`、`build_plugins.sh`），产物随本分支一起提交。**不使用 CI 自动构建，也不让 CI 写回分支**——上游的 `build-sync.yml` 会在每次 push 后自动提交版本号与产物，与「开发与部署共存单分支」冲突，故已从本分支移除（其原文仍可在 `upstream-develop` 查看）。
 >
-> **本地改构建脚本**：`device/` 下 4 个构建脚本是上游文件且已被 git 跟踪，`.gitignore` 对它无效。若本机要改工具链路径等，用 `./scripts/build_guard.sh on` 把本地改动标记为隐藏（不被提交）；**同步上游前先 `off`**，否则 pull/merge 会被"有本地未提交改动"拒绝。更推荐优先用环境变量：`SDK_PATH=/path/to/sdk bash build.sh`，无需改文件。
+> **构建脚本保持上游原样，别改**：`device/` 下 4 个 `build*.sh` 都写了 `SDK_PATH="${SDK_PATH:-...}"`，工具链位置用环境变量覆盖即可 —— `SDK_PATH=/path/to/sdk bash build.sh`。这样本机不会有本地改动，`git status` 恒为空，也不会把 `/Users/xxx/...` 这类本机绝对路径提交进公开仓库。
 
 
 ### ✨ 核心特性
