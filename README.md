@@ -16,6 +16,17 @@
 
 如果你只想使用预编译版本部署到设备，请使用 [main 分支](https://github.com/moyu929/xiaozhi-zhiban/tree/main)（[Gitee 镜像](https://gitee.com/beichen929/xiaozhi-zhiban/tree/main)）。
 
+> **本仓库（`tojoevan/xiaozhi-zhiban-1x`）的分支说明**
+>
+> | 分支 | 内容 |
+> |---|---|
+> | `main`（默认，即本分支） | 上游 **develop** 源码 + 本仓库工具（`tools/wakeup-fix/`），开发与部署共存；**不设独立的二进制发布分支**，产物随源码分支走 |
+> | `wakeup-fix` | 语音唤醒失效的完整分析、重置后恢复方案、设备固件留档密文包 |
+> | `upstream-develop` / `upstream-main` | 上游 `moyu929/xiaozhi-zhiban` 两个分支的纯镜像，用于同步对照 |
+>
+> ⚠️ 命名注意：本仓库的 `main` 对应的是**上游 `develop`**，不是上游 `main`。上游 `main` 只有预编译产物，我们不做那层——因为本仓库 `main` 已自带 `prebuilt/`。
+
+
 ### ✨ 核心特性
 
 - 🎙️ **语音唤醒与对话** — 唤醒词检测、ASR 语音识别、WebSocket 实时对话，可连接豆包、DeepSeek 等 LLM 模型进行智能对话与意图识别
