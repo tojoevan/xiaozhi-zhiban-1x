@@ -1,6 +1,6 @@
 # 智伴 1X 语音唤醒修复工具
 
-本目录是 `dev` 分支内置的唤醒修复工程化产物。完整排查过程与证据见 **`main` 分支** 的 [`docs/ANALYSIS.md`](https://github.com/tojoevan/xiaozhi-zhiban-wakeup-fix/blob/main/docs/ANALYSIS.md)。
+本目录是 `dev` 分支内置的唤醒修复工程化产物。完整排查过程与证据见 **`main` 分支** 的 [`docs/ANALYSIS.md`](https://github.com/tojoevan/xiaozhi-zhiban-1x/blob/main/docs/ANALYSIS.md)。
 
 ## 一句话原理
 
