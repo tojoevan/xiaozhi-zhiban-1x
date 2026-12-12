@@ -25,6 +25,8 @@
 > | `upstream-develop` / `upstream-main` | 上游 `moyu929/xiaozhi-zhiban` 两个分支的纯镜像，用于同步对照 |
 >
 > ⚠️ 命名注意：本仓库的 `main` 对应的是**上游 `develop`**，不是上游 `main`。上游 `main` 只有预编译产物，我们不做那层——因为本仓库 `main` 已自带 `prebuilt/`。
+>
+> **构建方式**：本地交叉编译（`device/assistant/build.sh`、`device/xwebd/build.sh`、`build_plugins.sh`），产物随本分支一起提交。**不使用 CI 自动构建，也不让 CI 写回分支**——上游的 `build-sync.yml` 会在每次 push 后自动提交版本号与产物，与「开发与部署共存单分支」冲突，故已从本分支移除（其原文仍可在 `upstream-develop` 查看）。
 
 
 ### ✨ 核心特性
