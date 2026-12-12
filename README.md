@@ -6,16 +6,24 @@
 
 ## 分支地图
 
+默认分支是 **`dev`**（开发主分支）；修复档案在 **`wakeup-fix`**。
+
 | 分支 | 内容 | 用途 |
 |---|---|---|
-| `main` | 修复记录：分析文档、补丁脚本、设备留档说明 | 问题档案（对外文章源） |
+| `dev` | `upstream-develop` + `tools/wakeup-fix/`（已内置唤醒修复工具） | **默认分支 / 后续开发主分支** |
+| `wakeup-fix` | 修复记录：分析文档、恢复方案、补丁脚本、设备留档密文包 | 问题档案（对外文章源） |
 | `upstream-develop` | 上游 `moyu929/xiaozhi-zhiban` **develop** 完整历史（126 提交） | 上游同步对照 |
 | `upstream-main` | 上游 **main** 完整历史 | 上游同步对照 |
-| `dev` | `upstream-develop` + `tools/wakeup-fix/`（已内置唤醒修复工具） | **后续开发主分支** |
+
+> 命名注意：本仓库**没有 `main` 分支**。我们的 `wakeup-fix` 是修复档案，与上游 `main` 无关；
+> 对应上游 `main` / `develop` 的是 `upstream-main` / `upstream-develop` 两个纯镜像分支。
 
 ```bash
-# 开发用（代码 + 修复工具都在）
-git clone -b dev git@github.com:tojoevan/xiaozhi-zhiban-1x.git
+# 开发用（默认分支，代码 + 修复工具都在）
+git clone git@github.com:tojoevan/xiaozhi-zhiban-1x.git
+
+# 只看/取修复档案与恢复方案
+git clone -b wakeup-fix git@github.com:tojoevan/xiaozhi-zhiban-1x.git
 
 # 同步上游更新
 git fetch upstream            # 指向上游仓库
@@ -33,7 +41,7 @@ git push origin upstream/develop:upstream-develop
 解法：**patch `libsair_asr.so` 跳过失效的 pre_auth 校验 + 用设备自带 profile 补全本地凭据**，两件事叠加，
 已实测唤醒成功并在重启后自动持久化。
 
-## `main` 分支结构
+## `wakeup-fix` 分支结构
 
 ```
 .
