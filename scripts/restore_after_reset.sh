@@ -55,8 +55,9 @@ check_file "$SH"      "$SH_MD5"
 check_file "$PROFILE" "$PROFILE_MD5"
 if [ "$missing" = 1 ]; then
   say ""
-  say "留档不完整。从密文包解出（口令见密码管理器）："
-  say "  cd \"$ROOT\" && tar xzf <(openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in firmware/vault.tar.enc -pass pass:<口令>) -C firmware/"
+  say "留档不完整。从密文包解出（口令见密码管理器；勿用 <(openssl) 进程替换，实测报 Bad file descriptor）："
+  say "  cd \"$ROOT\" && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in firmware/vault.tar.enc -out /tmp/_vault.tgz -pass pass:<口令>"
+  say "  tar xzf /tmp/_vault.tgz -C firmware/ && rm -f /tmp/_vault.tgz"
   exit 1
 fi
 

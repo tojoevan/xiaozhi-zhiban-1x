@@ -116,15 +116,16 @@ rm -f /tmp/saveprofile.txt
 |---|---|---|
 | `firmware/`（本地） | 4 个原始文件 + `README.md` | 明文，被 `.gitignore` 挡住，**不进公开仓库** |
 | `firmware/vault.tar.enc` | 上述 5 个文件的 AES-256 密文包（20 KB） | **已入库**，本地目录删了也还在 GitHub 上 |
-| `firmware/checksums.txt` | 4 个 md5 + 用途说明 | **已入库**，解包后据此验真 |
+| `firmware/checksums.txt` | 4 个 md5（两列，兼容 `md5sum -c`） | **已入库**，解包后据此验真 |
 | `projects/_vault/xiaozhi-zhiban-1x/` | 明文主副本（仓库外） | 防 `git clean -xfd` 和误删仓库目录 |
 | 密码管理器 | 密文包口令 + `saveprofile.txt` 全文 | 唯一的不可再生资产（252 B，厂商已倒闭） |
 
-解包：
+解包（**用两步，别用 `<(openssl …)` 进程替换** —— 实测会报 `tar: /dev/fd/NN: Bad file descriptor`）：
 
 ```bash
 cd projects/xiaozhi-zhiban-1x
-tar xzf <(openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
-          -in firmware/vault.tar.enc -pass pass:<口令>) -C firmware/
-cat firmware/checksums.txt   # 核对 md5
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+  -in firmware/vault.tar.enc -out /tmp/_vault.tgz -pass pass:<口令>
+tar xzf /tmp/_vault.tgz -C firmware/ && rm -f /tmp/_vault.tgz
+cd firmware && md5sum -c checksums.txt     # Linux；macOS 用上一节的两列比对法
 ```
