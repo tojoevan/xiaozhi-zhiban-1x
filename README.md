@@ -15,7 +15,7 @@
 
 ```bash
 # 开发用（代码 + 修复工具都在）
-git clone -b dev git@github.com:tojoevan/xiaozhi-zhiban-wakeup-fix.git
+git clone -b dev git@github.com:tojoevan/xiaozhi-zhiban-1x.git
 
 # 同步上游更新
 git fetch upstream            # 指向上游仓库
