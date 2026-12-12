@@ -20,3 +20,6 @@ version.h
 # 测试桩二进制(x86调试用, 源码保留)
 device/assistant/tools/*.so*
 device/assistant/tools/test_*
+
+# WorkBuddy 项目记忆（本地，不入库）
+.workbuddy/
