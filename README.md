@@ -1,19 +1,42 @@
-# 智伴 1X 语音唤醒修复（xiaozhi-zhiban wakeup fix）
+# 智伴 1X（GS705B）开发基座 · 语音唤醒修复
 
-解决智伴教育机器人 1X（GS705B）刷入开源 [xiaozhi-zhiban](https://github.com/moyu929/xiaozhi-zhiban) 固件后
-**手动唤醒可对话、但喊「智伴智伴」无法语音唤醒**的问题。
+智伴教育机器人 1X 刷入开源 [xiaozhi-zhiban](https://github.com/moyu929/xiaozhi-zhiban) 固件后的**完整开发仓库**：
+既记录了「手动唤醒可对话、喊唤醒词却没反应」这个坑的根因与修法，也把上游两个主要分支的完整代码镜像进来，
+作为后续继续加强这台机器能力的基线。
 
-## 一句话结论
+## 分支地图
 
-根因不是唤醒词、不是配置参数、也不是编译问题，而是**思必驰（DUI）云端授权服务因智伴倒闭而关停**，
-导致 `asr_engine_init()` 每次启动都返回 NULL，语音引擎从未起来。
-解法：**patch `libsair_asr.so` 跳过失效的云端 pre_auth 校验 + 用设备自带 profile 补全本地凭据**，两件事叠加，已实测唤醒成功并持久化。
+| 分支 | 内容 | 用途 |
+|---|---|---|
+| `main` | 修复记录：分析文档、补丁脚本、设备留档说明 | 问题档案（对外文章源） |
+| `upstream-develop` | 上游 `moyu929/xiaozhi-zhiban` **develop** 完整历史（126 提交） | 上游同步对照 |
+| `upstream-main` | 上游 **main** 完整历史 | 上游同步对照 |
+| `dev` | `upstream-develop` + `tools/wakeup-fix/`（已内置唤醒修复工具） | **后续开发主分支** |
 
-## 仓库内容
+```bash
+# 开发用（代码 + 修复工具都在）
+git clone -b dev git@github.com:tojoevan/xiaozhi-zhiban-wakeup-fix.git
+
+# 同步上游更新
+git fetch upstream            # 指向上游仓库
+git push origin upstream/develop:upstream-develop
+```
+
+> 上游仓库的 437MB 交叉编译工具链由 `.gitignore` 排除，未随仓库分发；按上游 `README` 或
+> `toolchain/` 下载脚本自取即可（下载源 `ChrisTheCoolHut/uClibc-Cross-Compilers` 实测仍存活）。
+
+## 一句话结论（唤醒问题）
+
+根因不是唤醒词、不是配置参数、也不是编译问题，而是**思必驰（DUI）云端授权服务随智伴倒闭而关停**，
+`asr_engine_init()` 在 `pre_auth` 阶段拿不到有效授权即返回 NULL，语音引擎从未启动（按键唤醒走另一条链路，故仍能对话）。
+
+解法：**patch `libsair_asr.so` 跳过失效的 pre_auth 校验 + 用设备自带 profile 补全本地凭据**，两件事叠加，
+已实测唤醒成功并在重启后自动持久化。
+
+## `main` 分支结构
 
 ```
 .
-├── README.md                        本文件
 ├── docs/ANALYSIS.md                 完整分析：排查路径、三次证伪、根因、解法、验证、回退、复现步骤
 ├── scripts/patch_libsair_asr.py     补丁生成脚本（4 字节 bne→nop，带版本校验）
 └── firmware/                        设备文件留档（含敏感凭据，已 gitignore，不进公开仓库）
@@ -29,7 +52,7 @@ python3 scripts/patch_libsair_asr.py <原始libsair_asr.so>
 # 2. 上传补丁 so 到 /var/upgrade（LD_LIBRARY_PATH 优先加载），放 profile 到 /tmp
 cp -f /usr/local/resource/duilite/saveprofile.txt /tmp/saveprofile.txt
 
-# 3. 触发 sair 热部署（不要用 kill！）
+# 3. 触发 sair 热部署（不要用 kill！会卡住事件循环）
 echo '{"cmd":"upgrade"}' > /tmp/sair_cmd.json
 
 # 4. 验证
@@ -50,3 +73,4 @@ grep -E 'asr_engine_init|wakeup_init|启动唤醒检测' /var/upgrade/xiaozhi.lo
 
 本项目为个人研究性质的技术记录。涉及的闭源库与授权凭据来自作者自有设备，仅用于恢复该设备功能；
 分发、使用闭源二进制与凭据请自行评估版权与合规风险。作者与智伴、思必驰无任何关联。
+开源固件部分版权归上游 [moyu929/xiaozhi-zhiban](https://github.com/moyu929/xiaozhi-zhiban) 及其 `LICENSE` 所有。
