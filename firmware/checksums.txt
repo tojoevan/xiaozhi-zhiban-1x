@@ -1,0 +1,12 @@
+# 固件留档校验清单（可公开：只含校验值，不含文件本体）
+#
+# 用途：密文包 vault.tar.enc 解出后，用本表确认拿回的是原件而非损坏/替换品。
+# 校验：cd firmware && md5sum -c checksums.txt   （macOS：md5 -r 见下）
+#   macOS 无 md5sum 时：  while read m f; do [ "$(md5 -q "$f")" = "$m" ] && echo "OK $f" || echo "FAIL $f"; done < checksums.txt
+#
+# 恢复流程见 docs/RESTORE.md；一键脚本 scripts/restore_after_reset.sh
+
+3543714fd4a607be1e9e4db29830859e  libsair_asr.so          19300  设备 /usr/lib 原始引擎（回退基准 / patch 输入）
+f6b2afba4c72892d0356dd7aafe7e0df  libsair_asr_patched.so  19300  补丁版，部署到 /var/upgrade/（0x2270 bne->nop）
+ce17e9cc7ecd2cd72696f179e557d492  saveprofile.txt           252  思必驰 DUI 授权凭据，开机脚本灌到 /tmp/saveprofile.txt
+9d1c4eb60ce14bc203f52d5a17e1a5af  test.sh                   726  开机脚本（含 profile 恢复 + LD_LIBRARY_PATH 两行）

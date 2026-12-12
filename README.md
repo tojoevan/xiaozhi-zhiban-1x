@@ -38,10 +38,25 @@ git push origin upstream/develop:upstream-develop
 ```
 .
 ├── docs/ANALYSIS.md                 完整分析：排查路径、三次证伪、根因、解法、验证、回退、复现步骤
+├── docs/RESTORE.md                  重置/出厂后 2 分钟恢复唤醒（含不可自救场景与踩坑）
 ├── scripts/patch_libsair_asr.py     补丁生成脚本（4 字节 bne→nop，带版本校验）
-└── firmware/                        设备文件留档（含敏感凭据，已 gitignore，不进公开仓库）
-    └── README.md                    留档清单 + 重新 dump 的方法
+├── scripts/restore_after_reset.sh   一键恢复：体检 + 上传补丁引擎 + 重启
+└── firmware/                        设备文件留档（含敏感凭据，明文已 gitignore）
+    ├── README.md                    留档清单 + 重新 dump 的方法
+    ├── vault.tar.enc                ⭐ 全部留档的 AES-256 密文包（已入库，防本地目录被删）
+    └── checksums.txt                ⭐ 4 个 md5 校验清单（已入库，解包后据此验真）
 ```
+
+## 设备重置了怎么办
+
+不需要重新逆向、重新打补丁 —— 补丁和授权凭据都已留档，密文包跟着仓库走：
+
+```bash
+./scripts/restore_after_reset.sh --check   # 体检
+./scripts/restore_after_reset.sh           # 恢复（上传补丁引擎 → 重启）
+```
+
+详见 [`docs/RESTORE.md`](docs/RESTORE.md)。
 
 ## 快速复现（需已在设备上拿到 root shell）
 

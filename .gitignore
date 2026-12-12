@@ -1,8 +1,14 @@
-# 设备固件留档含闭源 so 与授权凭据，不进公开仓库
+# 设备固件留档：明文含闭源 so 与授权凭据，不进公开仓库
 firmware/libsair_asr.so
 firmware/libsair_asr_patched.so
 firmware/saveprofile.txt
 firmware/test.sh
+
+# 但密文包与校验清单**要**进仓库 —— 这是本地目录被删后的唯一副本
+# （firmware/vault.tar.enc、firmware/checksums.txt 未被上面任何规则命中，正常跟踪）
+
+# 交叉编译工具链 437MB，可重新下载（README 有源），不入库
+toolchain/
 
 # Python / 编辑器临时文件
 __pycache__/
