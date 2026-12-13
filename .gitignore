@@ -27,3 +27,6 @@ device/assistant/tools/test_*
 # 设备固件留档含闭源 so 与授权凭据，整目录不入库
 # （密文包与校验清单在 wakeup-fix 分支的 firmware/ 下）
 firmware/
+
+# 设备侧二进制备份(非源码)
+.device-backup/
