@@ -20,6 +20,9 @@
 
 #define FILES_BASE_DIR    "/var/upgrade"
 #define FILES_BASE_DIR_LEN (sizeof(FILES_BASE_DIR) - 1)
+/* SD 卡根目录(2026-12-13): 文件管理第二白名单, 仅放行该目录及其子目录,
+ * 其余路径仍一律拒绝; ".." 与 realpath 逃逸防护不变。 */
+#define FILES_SDCARD_DIR  "/mnt/card"
 #define FILES_RESP_MAX    32768
 
 /* 受保护文件(与 xwebd XWEBD_PROTECT_FILES 同源) */
@@ -75,10 +78,17 @@ static int validate_path(const char *raw_path, char *resolved, int resolved_size
     } else {
         snprintf(resolved, resolved_size, "%s", real_resolved);
     }
-    if (strncmp(resolved, FILES_BASE_DIR, FILES_BASE_DIR_LEN) != 0) return -1;
-    char next_char = resolved[FILES_BASE_DIR_LEN];
-    if (next_char != '/' && next_char != '\0') return -1;
-    return 0;
+    /* 多根白名单(2026-12-13): /var/upgrade(原) + /mnt/card(SD 卡)。
+     * 逐根做前缀+边界字符校验, 防止 /var/upgrade_evil 这类前缀绕过。 */
+    static const char *k_roots[] = { FILES_BASE_DIR, FILES_SDCARD_DIR, NULL };
+    for (int r = 0; k_roots[r]; r++) {
+        size_t rlen = strlen(k_roots[r]);
+        if (strncmp(resolved, k_roots[r], rlen) == 0) {
+            char next_char = resolved[rlen];
+            if (next_char == '/' || next_char == '\0') return 0;
+        }
+    }
+    return -1;
 }
 
 static void json_escape(const char *src, char *dst, int dst_size)

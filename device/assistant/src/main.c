@@ -1261,6 +1261,8 @@ static void on_proto_json(const char *json, size_t len, void *user_data)
         if (stt_text[0])
         {
             subtitle_set(SUBTITLE_TYPE_ASR, stt_text);
+            /* 记一次"用户确实说话了"的时刻, 供会话总超时续期用(§待编译 #1) */
+            app->last_user_voice_ms = get_time_ms();
         }
     }
     else if (strcmp(type_str, "llm") == 0)
@@ -2178,17 +2180,25 @@ static void check_timeouts(app_context_t *app)
     uint64_t now = get_time_ms();
     xiaozhi_state_t state = state_machine_get_state(&app->sm);
 
-    /* 会话总超时检查（Speaking状态下TTS活跃时暂停计时） */
+    /* 会话总超时检查: 最近 SPEAK_TIMEOUT_MS 内"AI说过话"或"用户说过话"即视为活跃并续期。
+     * 旧逻辑要求 state==kStateSpeaking 且存在 TTS 才续期, 但多轮对话中用户说话/思考时
+     * 状态是 Listening(占比很大), 不满足该条件 → 累计到 session_timeout_ms 必被踢,
+     * 表现为"聊着聊着突然回主界面"(日志: TIMEOUT 会话超时 紧跟 Speaking->Listening)。
+     * 新语义: 连续对话不中断, 真静默满 session_timeout_ms 才退出。(§待编译 #1, 2026-12-13) */
     if (app->in_session && now - app->session_start_ms > g_app.session_timeout_ms)
     {
-        if (state == kStateSpeaking && app->last_tts_audio_ms > 0
-            && now - app->last_tts_audio_ms < SPEAK_TIMEOUT_MS)
+        bool tts_active = (app->last_tts_audio_ms > 0
+                           && now - app->last_tts_audio_ms < SPEAK_TIMEOUT_MS);
+        bool voice_active = (app->last_user_voice_ms > 0
+                             && now - app->last_user_voice_ms < SPEAK_TIMEOUT_MS);
+        if (tts_active || voice_active)
         {
             app->session_start_ms = now - g_app.session_timeout_ms;
         }
         else if (state != kStateCleaning)
         {
-            PLOG_W("TIMEOUT", "会话超时");
+            PLOG_W("TIMEOUT", "会话超时: 最近%llums无AI语音/用户语音，静默退出",
+                   (unsigned long long)SPEAK_TIMEOUT_MS);
             state_machine_transition(&app->sm, kStateCleaning);
             return;
         }
@@ -2401,6 +2411,8 @@ static void process_pending_wakeup(app_context_t *app)
     app->last_wakeup_ms = now;
     app->in_session = 1;
     app->session_start_ms = now;
+    /* 清掉上一会话的用户语音时间戳, 避免残留值让新会话开局就误判为活跃(§#1) */
+    app->last_user_voice_ms = 0;
 
     if (app->recorder_initialized && app->precache_enabled)
     {

@@ -42,6 +42,21 @@ BUILD_VERSION="${V_MAJOR}.${V_MINOR}.${V_PATCH}"
 echo "#define XIAOZHI_VERSION \"$BUILD_VERSION\"" > "$BUILD_DIR/version.h"
 COMMON_CFLAGS="$COMMON_CFLAGS -I$BUILD_DIR"
 
+# 特性探测: uClibc 若配置成 malloc-simple, mallinfo() 是空桩(全返回 0)。
+# 这里真编一次链接一下, 能用才开 HAVE_MALLINFO; 不能用则探针退化为 [heap] Rss(零依赖)。
+MALLINFO_PROBE="$BUILD_DIR/mallinfo_probe.c"
+cat > "$MALLINFO_PROBE" <<'PROBE_EOF'
+#include <malloc.h>
+int main(void) { struct mallinfo mi = mallinfo(); return (int)mi.uordblks; }
+PROBE_EOF
+if $CC $COMMON_CFLAGS "$MALLINFO_PROBE" -o "$BUILD_DIR/mallinfo_probe" >/dev/null 2>&1; then
+    COMMON_CFLAGS="$COMMON_CFLAGS -DHAVE_MALLINFO"
+    echo "mallinfo: available"
+else
+    echo "mallinfo: unavailable -> fallback to [heap] Rss"
+fi
+
+
 DEVICE_LIBS="applib apconfig configpart audio_service_api audio_recorder dds"
 for lib in $DEVICE_LIBS; do
     if [ ! -f "$SYSROOT/usr/lib/lib${lib}.so" ] && [ ! -f "$LIB_DIR/lib${lib}.so" ]; then
@@ -118,6 +133,8 @@ echo "[19c] Compiling use_limit.o"
 $CC $COMMON_CFLAGS -c "$PROJECT_DIR/src/use_limit.c" -o "$BUILD_DIR/use_limit.o"
 echo "[19d] Compiling display_ctrl.o"
 $CC $COMMON_CFLAGS -c "$PROJECT_DIR/src/display_ctrl.c" -o "$BUILD_DIR/display_ctrl.o"
+echo "[19e] Compiling mem_probe.o"
+$CC $COMMON_CFLAGS -c "$PROJECT_DIR/src/mem_probe.c" -o "$BUILD_DIR/mem_probe.o"
 
 echo "Linking sair"
 $CC --sysroot=$SYSROOT \
@@ -148,6 +165,7 @@ $CC --sysroot=$SYSROOT \
     $BUILD_DIR/platform_power.o \
     $BUILD_DIR/use_limit.o \
     $BUILD_DIR/display_ctrl.o \
+    $BUILD_DIR/mem_probe.o \
     -L$STUB_DIR \
     -L$LIB_DIR \
     -L$SYSROOT/usr/lib \

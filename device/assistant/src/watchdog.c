@@ -12,6 +12,7 @@
 #include "watchdog.h"
 #include "xiaozhi_config.h"
 #include "plog.h"
+#include "mem_probe.h"
 #include "reverse/applib_api.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -174,25 +175,11 @@ static void *watchdog_thread_func(void *arg)
         watchdog_feed(wd);
         monitor_count++;
 
-        /* 每60秒输出一次系统资源监控信息 */
+        /* 每60秒落一次内存探针: 系统内存 + 自身堆, 写 /var/upgrade/.mem_probe.log 并打 [MEM]。
+         * 保留趋势用于判断卡死是整机停摆还是本进程(2026-12-13)。 */
         if (monitor_count % 6 == 0)
         {
-            int vsz = 0, rss = 0;
-            FILE *f = fopen("/proc/self/status", "r");
-            if (f)
-            {
-                char line[256];
-                while (fgets(line, sizeof(line), f))
-                {
-                    if (strncmp(line, "VmSize:", 7) == 0)
-                        sscanf(line + 7, " %d", &vsz);
-                    else if (strncmp(line, "VmRSS:", 6) == 0)
-                        sscanf(line + 6, " %d", &rss);
-                }
-                fclose(f);
-            }
-
-            PLOG_I("MEM", "VSZ=%dKB RSS=%dKB", vsz, rss);
+            mem_probe_tick();
         }
 
         sleep(10);

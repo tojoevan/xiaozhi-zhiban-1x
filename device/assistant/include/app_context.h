@@ -91,6 +91,11 @@ typedef struct app_context_t {
     uint64_t ws_ping_interval_ms;
     uint64_t last_button_wakeup_ms;
     uint64_t last_tts_audio_ms;
+    /* 最近一次收到用户语音识别文本的时刻(0=本会话尚未收到)。
+     * 仅用于会话总超时的"活跃续期"判定: 连续多轮对话中用户说话时状态是
+     * Listening 而非 Speaking, 旧逻辑只认 TTS 导致 Listening 占比大的对话
+     * 累计到阈值必被踢(§待编译 #1)。 */
+    uint64_t last_user_voice_ms;
     int listening_mode;
     int aec_mode;          /* AEC方案: 0=本地NLMS(默认) 1=云端(timestamp配对) */
     int precache_enabled;

@@ -12,6 +12,7 @@
 
 #include "websocket.h"
 #include "plog.h"
+#include "mem_probe.h"
 #include <string.h>
 #include <time.h>
 #include <stdio.h>
@@ -676,6 +677,8 @@ bool websocket_connect(websocket_t *ws)
     if (!ws)
         return false;
 
+    mem_probe_begin(); /* 探针: 握手前快照 */
+
     if (ws->secure)
     {
         /* TLS加密连接 */
@@ -767,6 +770,7 @@ bool websocket_connect(websocket_t *ws)
     ws->last_data_ms = ws_get_time_ms();
 
     PLOG_I("WS", "已连接到 %s:%d", ws->host, ws->port);
+    mem_probe_end("ws_connect"); /* 探针: TLS/WS 握手期的内存占用 */
 
     if (ws->callbacks.on_connected)
     {
@@ -785,6 +789,7 @@ void websocket_disconnect(websocket_t *ws)
     if (!ws)
         return;
 
+    mem_probe_begin(); /* 探针: 断开前快照, 差值应基本为负(释放 TLS/缓冲) */
     /* 发送关闭帧 */
     if (ws->connected)
     {
@@ -811,6 +816,7 @@ void websocket_disconnect(websocket_t *ws)
     ws->recv_buf_len = 0;
 
     PLOG_I("WS", "已断开连接");
+    mem_probe_end("ws_close");
 }
 
 /**

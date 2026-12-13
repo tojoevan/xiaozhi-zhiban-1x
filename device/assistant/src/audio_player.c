@@ -14,6 +14,7 @@
 #include "audio_player.h"
 #include "reverse/audio_service_api.h"
 #include "plog.h"
+#include "mem_probe.h"
 #include <string.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -119,6 +120,8 @@ int audio_player_init(audio_player_t *player, int sample_rate, int channels)
     if (!player)
         return -1;
 
+    mem_probe_begin(); /* 探针: 量解码器+缓冲区的分配量 */
+
     memset(player, 0, sizeof(audio_player_t));
     player->sample_rate = sample_rate > 0 ? sample_rate : 24000;
     player->channels = channels > 0 ? channels : 1;
@@ -159,6 +162,7 @@ int audio_player_init(audio_player_t *player, int sample_rate, int channels)
 
     PLOG_I("PLAYER", "初始化完成: 采样率=%d 轨道采样率=%d 声道=%d 位移=%d",
            player->sample_rate, player->track_sample_rate, player->channels, player->s16_to_s32_shift);
+    mem_probe_end("ap_init");
     return 0;
 }
 
@@ -212,6 +216,7 @@ int audio_player_start(audio_player_t *player)
     if (!player)
         return -1;
 
+    mem_probe_begin(); /* 探针: 起播前快照 */
     pthread_mutex_lock(&player->mutex);
 
     if (player->pending_close && player->track_handle)
@@ -240,6 +245,7 @@ int audio_player_start(audio_player_t *player)
     pthread_mutex_unlock(&player->mutex);
 
     PLOG_I("PLAYER", "已启动播放");
+    mem_probe_end("ap_start"); /* 探针: 每次起播的轨道分配量(锁外, 不拖慢播放) */
     return 0;
 }
 

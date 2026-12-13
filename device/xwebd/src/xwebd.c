@@ -320,8 +320,30 @@ static pid_t find_pid_by_cmdline(const char *substr) {
     return 0;
 }
 
-/* ===== 呼吸灯控制 ===== */
+/* telnetd 存活判定(2026-12-13 实测修正):
+ * 本机 telnet 由 `busybox telnetd -p 23 -l /bin/sh` 拉起, 内核记录的 comm 是 "busybox"
+ * 而不是 "telnetd"(设备实证: comm=[busybox] cmdline=[busybox telnetd ...]),
+ * 只按 comm 比对会把**正在运行**的 telnet 判成未运行 → 面板开关打开后立刻弹回关闭.
+ * 故加 cmdline 子串兜底: 两种启动方式(独立 telnetd 二进制 / busybox 多调用)都能识别. */
+static int telnet_is_running(void) {
+    return (find_pid_by_name("telnetd") > 0 || find_pid_by_cmdline("telnetd") > 0) ? 1 : 0;
+}
 
+/* 停止 telnet(2026-12-13 实测修正):
+ * `killall telnetd` 在 comm=busybox 的设备上**杀不掉**它(实测执行后 23 端口仍 LISTEN),
+ * 因为它按进程名匹配. 改为按 cmdline 精确取 pid 发 SIGTERM, 再兜底 killall
+ * 以兼容"独立 telnetd 二进制"的固件. 失败上限 5 轮, 防止异常目录状态下死循环. */
+static void telnet_stop(void) {
+    for (int i = 0; i < 5; i++) {
+        pid_t pid = find_pid_by_cmdline("busybox telnetd");
+        if (pid <= 0) break;
+        kill(pid, SIGTERM);
+        usleep(200 * 1000);
+    }
+    system("killall telnetd 2>/dev/null");
+}
+
+/* ===== 呼吸灯控制 ===== */
 static int send_led_cmd(int enable) {
     if (access("/tmp/service/mqtt_custom_server", F_OK) != 0) {
         XLOG_W(TAG, "呼吸灯控制: mqtt_custom_server socket不存在");
@@ -510,11 +532,42 @@ static int validate_path(const char *raw_path, char *resolved, size_t resolved_s
         resolved[resolved_size - 1] = '\0';
     }
 
-    if (strncmp(resolved, XWEBD_BASE_DIR, XWEBD_BASE_DIR_LEN) != 0) return -1;
-    char next_char = resolved[XWEBD_BASE_DIR_LEN];
-    if (next_char != '/' && next_char != '\0') return -1;
+    /* 多根白名单(2026-12-13): /var/upgrade(原) + /mnt/card(SD 卡)。
+     * 逐根做前缀+边界字符校验, 防止 /var/upgrade_evil 这类前缀绕过。
+     * 与 plugins/xwplug_files.c 的同名校验保持一致。 */
+    static const char *k_roots[] = { XWEBD_BASE_DIR, XWEBD_SDCARD_DIR, NULL };
+    for (int r = 0; k_roots[r]; r++) {
+        size_t rlen = strlen(k_roots[r]);
+        if (strncmp(resolved, k_roots[r], rlen) == 0) {
+            char next_char = resolved[rlen];
+            if (next_char == '/' || next_char == '\0') return 0;
+        }
+    }
+    return -1;
+}
 
-    return 0;
+/* 上传目标目录解析(2026-12-13): ?path= 指定目录(如 SD 卡 /mnt/card), 缺省 /var/upgrade。
+ * 非法路径一律回落默认目录, 不放宽安全边界。临时文件也建在目标分区,
+ * 否则跨分区 rename 会因 EXDEV 失败。 */
+static void resolve_upload_dir(const char *query, char *out, size_t out_size) {
+    char raw[PATH_MAX] = "";
+    if (query) {
+        const char *p = strstr(query, "path=");
+        if (p) {
+            p += 5;
+            const char *end = strchr(p, '&');
+            int n = end ? (int)(end - p) : (int)strlen(p);
+            if (n > 0 && n < (int)sizeof(raw)) {
+                memcpy(raw, p, n);
+                raw[n] = '\0';
+            }
+        }
+    }
+    char resolved[PATH_MAX];
+    if (raw[0] && validate_path(raw, resolved, sizeof(resolved)) == 0)
+        snprintf(out, out_size, "%s", resolved);
+    else
+        snprintf(out, out_size, "%s", XWEBD_BASE_DIR);
 }
 
 static int read_file_string(const char *path, char *buf, int buf_size) {
@@ -1013,7 +1066,7 @@ static int handle_get_logs(int fd, const char *body, const char *query) {
 }
 
 static int handle_get_services(int fd, const char *body, const char *query) {
-    int telnet_running = (find_pid_by_name("telnetd") > 0);
+    int telnet_running = telnet_is_running();
     int watchdog_exists = (access(XWEBD_WATCHDOG_SH, X_OK) == 0);
     int watchdog_running = (find_pid_by_name("boot_watchdog") > 0 || find_pid_by_cmdline("boot_watchdog.sh") > 0);
     int xwebd_autostart = 0;
@@ -1170,10 +1223,12 @@ static void load_persist_conf(void) {
 static void apply_persist_conf(void) {
     if (g_persist_telnet >= 0) {
         if (!g_persist_telnet) {
-            system("killall telnetd 2>/dev/null");
+            telnet_stop();
             XLOG_I(TAG, "恢复Telnet: 关闭");
-        } else if (find_pid_by_name("telnetd") <= 0) {
-            /* 持久开启态开机自启(原版仅 test.sh 拉起, test.sh 缺失时开机无 telnet) */
+        } else if (!telnet_is_running()) {
+            /* 持久开启态开机自启(原版仅 test.sh 拉起, test.sh 缺失时开机无 telnet)
+             * 判定必须用 telnet_is_running(): comm 比对会漏掉 busybox telnetd,
+             * 导致每次开机在白名单内**再拉一个**, 新实例绑不上 23 端口直接退出. */
             system("busybox telnetd -p 23 -l /bin/sh 2>/dev/null &");
             XLOG_I(TAG, "恢复Telnet: 开启(开机自启)");
         }
@@ -1226,9 +1281,10 @@ static int handle_post_service_toggle(int fd, const char *body, const char *quer
         }
     } else if (strcmp(service, "telnet") == 0) {
         if (enable) {
-            system("busybox telnetd -p 23 -l /bin/sh 2>/dev/null");
+            /* 已运行就不要再拉一个: 第二实例绑不上 23 端口会立即退出(2026-12-13) */
+            if (!telnet_is_running()) system("busybox telnetd -p 23 -l /bin/sh 2>/dev/null");
         } else {
-            system("killall telnetd 2>/dev/null");
+            telnet_stop();
         }
         g_persist_telnet = enable;
         save_persist_conf();
@@ -2207,12 +2263,13 @@ static const route_t g_routes[] = {
 /* ===== 上传处理 ===== */
 
 static void do_upload_child(int client_fd, const char *boundary, int content_length,
-                           const char *body_read, int body_read_len) {
+                           const char *body_read, int body_read_len, const char *target_dir) {
     xlog_close();
 
     char fbuf[XWEBD_FILE_BUF_SIZE];
 
-    char tmp_path[PATH_MAX] = XWEBD_BASE_DIR "/.upload_XXXXXX";
+    char tmp_path[PATH_MAX];
+    snprintf(tmp_path, sizeof(tmp_path), "%s/.upload_XXXXXX", target_dir);
     int tmp_fd = mkstemp(tmp_path);
     if (tmp_fd < 0) {
         send_error(client_fd, 500, "Cannot create temp file");
@@ -2306,7 +2363,7 @@ static void do_upload_child(int client_fd, const char *boundary, int content_len
     }
 
     char final_path[PATH_MAX];
-    snprintf(final_path, sizeof(final_path), "%s/%s", XWEBD_BASE_DIR, filename);
+    snprintf(final_path, sizeof(final_path), "%s/%s", target_dir, filename);
 
     char resolved[PATH_MAX];
     if (validate_path(final_path, resolved, sizeof(resolved)) != 0) {
@@ -2330,10 +2387,11 @@ static void do_upload_child(int client_fd, const char *boundary, int content_len
 }
 
 static void do_upload_raw_child(int client_fd, const char *filename, int content_length,
-                                const char *body_read, int body_read_len) {
+                                const char *body_read, int body_read_len, const char *target_dir) {
     xlog_close();
 
-    char tmp_path[PATH_MAX] = XWEBD_BASE_DIR "/.upload_XXXXXX";
+    char tmp_path[PATH_MAX];
+    snprintf(tmp_path, sizeof(tmp_path), "%s/.upload_XXXXXX", target_dir);
     int tmp_fd = mkstemp(tmp_path);
     if (tmp_fd < 0) {
         send_error(client_fd, 500, "Cannot create temp file");
@@ -2368,7 +2426,7 @@ static void do_upload_raw_child(int client_fd, const char *filename, int content
     close(tmp_fd);
 
     char final_path[PATH_MAX];
-    snprintf(final_path, sizeof(final_path), "%s/%s", XWEBD_BASE_DIR, filename);
+    snprintf(final_path, sizeof(final_path), "%s/%s", target_dir, filename);
 
     char resolved[PATH_MAX];
     if (validate_path(final_path, resolved, sizeof(resolved)) != 0) {
@@ -2392,8 +2450,12 @@ static void do_upload_raw_child(int client_fd, const char *filename, int content
 }
 
 static int handle_upload_raw(int client_fd, const char *content_type, int content_length,
-                              const char *body_read, int body_read_len, const char *req_buf) {
+                              const char *body_read, int body_read_len, const char *req_buf,
+                              const char *query) {
     if (content_length <= 0) return send_error(client_fd, 400, "Missing Content-Length");
+
+    char target_dir[PATH_MAX];
+    resolve_upload_dir(query, target_dir, sizeof(target_dir));
 
     int max_bytes = g_upload_max_mb * 1024 * 1024;
     if (content_length > max_bytes) {
@@ -2432,7 +2494,7 @@ static int handle_upload_raw(int client_fd, const char *content_type, int conten
         for (int fd_i = 3; fd_i < 1024; fd_i++) {
             if (fd_i != client_fd) close(fd_i);
         }
-        do_upload_raw_child(client_fd, filename, content_length, body_read, body_read_len);
+        do_upload_raw_child(client_fd, filename, content_length, body_read, body_read_len, target_dir);
     }
 
     g_upload_pid = pid;
@@ -2441,8 +2503,11 @@ static int handle_upload_raw(int client_fd, const char *content_type, int conten
 }
 
 static int handle_upload(int client_fd, const char *content_type, int content_length,
-                        const char *body_read, int body_read_len) {
+                        const char *body_read, int body_read_len, const char *query) {
     if (content_length <= 0) return send_error(client_fd, 400, "Missing Content-Length");
+
+    char target_dir[PATH_MAX];
+    resolve_upload_dir(query, target_dir, sizeof(target_dir));
 
     int max_bytes = g_upload_max_mb * 1024 * 1024;
     if (content_length > max_bytes) {
@@ -2482,7 +2547,7 @@ static int handle_upload(int client_fd, const char *content_type, int content_le
         for (int fd_i = 3; fd_i < 1024; fd_i++) {
             if (fd_i != client_fd) close(fd_i);
         }
-        do_upload_child(client_fd, boundary_copy, content_length, body_read, body_read_len);
+        do_upload_child(client_fd, boundary_copy, content_length, body_read, body_read_len, target_dir);
     }
 
     g_upload_pid = pid;
@@ -2576,9 +2641,9 @@ static int handle_request(int client_fd) {
     /* 上传路由(特殊处理，需要额外参数) */
     if (strcmp(method, "POST") == 0) {
         if (strcmp(path, "/api/files/upload") == 0)
-            return handle_upload(client_fd, content_type, content_length, body, body_received);
+            return handle_upload(client_fd, content_type, content_length, body, body_received, query);
         if (strcmp(path, "/api/upload") == 0)
-            return handle_upload_raw(client_fd, content_type, content_length, body, body_received, req_buf);
+            return handle_upload_raw(client_fd, content_type, content_length, body, body_received, req_buf, query);
     }
 
     /* 功能插件化改写(纯粹化: 四功能全量交插件, 未装=404/离线=503 由网关回复;
