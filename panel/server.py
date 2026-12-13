@@ -47,6 +47,29 @@ from adb_manager import (is_adb_available, get_adb_status, detect_devices, is_xw
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
+# 连接地址历史存服务端本地文件(不依赖浏览器 localStorage, 换端口/换浏览器都保留)
+HOST_HISTORY_FILE = os.path.join(os.path.expanduser("~"), ".xiaozhi-zhiban", "host_history.json")
+HOST_HISTORY_MAX = 6
+_host_history_lock = threading.Lock()
+
+
+def _read_host_history():
+    try:
+        with open(HOST_HISTORY_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _write_host_history(items):
+    os.makedirs(os.path.dirname(HOST_HISTORY_FILE), exist_ok=True)
+    tmp = HOST_HISTORY_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(items[:HOST_HISTORY_MAX], f, ensure_ascii=False, indent=2)
+    os.replace(tmp, HOST_HISTORY_FILE)
+
+
 XWEBD_PORT = 8080
 
 _xwebd_api = None
@@ -56,13 +79,59 @@ _upload_progress_lock = threading.Lock()
 
 
 def get_panel_logs(lines_count=100):
+    """读面板日志末尾若干行
+
+    2026-12-13: 原实现 f.readlines() 整文件读入 —— panel.log 已 5.6MB(6 万行),
+    每次调用都构造 6 万个字符串对象; 而 /api/panel/logs/stream 每秒调一次、
+    多开几个页面还会翻倍, 内存与 CPU 全被这一处吃掉(面板侧最大开销)。
+    改为只回看文件尾部 256KB 再切行: 峰值内存 ~256KB, 行数按 80~500 行足够用。
+    """
     log_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "panel.log")
     if not os.path.exists(log_path):
         return []
-    with open(log_path, "r", encoding="utf-8", errors="replace") as f:
-        all_lines = f.readlines()
-    all_lines = [l.rstrip("\n\r") for l in all_lines]
-    return all_lines[-lines_count:] if len(all_lines) > lines_count else all_lines
+    try:
+        with open(log_path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            block = size if size < 262144 else 262144
+            f.seek(size - block)
+            data = f.read(block)
+    except OSError:
+        return []
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    if block < size and lines:
+        lines = lines[1:]  # 首行是被截断的半行, 丢掉
+    return lines[-lines_count:] if len(lines) > lines_count else lines
+
+
+def _mp_unquote(v):
+    """取 multipart 字段值: 去空白, 有引号则只取引号内内容(防尾随 header 串入)"""
+    v = v.strip()
+    if v.startswith('"'):
+        end = v.find('"', 1)
+        return v[1:end] if end > 0 else v[1:]
+    return v
+
+
+def _header_safe_filename(name):
+    """把文件名转成可放进 HTTP 头的形式, 同时保住 UTF-8 字节语义 (2026-12-13)
+
+    背景: 设备端 /api/upload 从 X-Filename 头读文件名, 而 urllib/http.client
+    发头时只能 latin-1 编码, 中文/emoji 文件名直接抛
+    "UnicodeEncodeError: 'latin-1' codec can't encode ...", 表现为 SD 卡上传报错。
+
+    做法: 把 UTF-8 字节逐字节按 latin-1 透传 —— urllib 再按 latin-1 编码时
+    还原成原始 UTF-8 字节, 设备端是按字节 memcpy 落盘/拼路径, 所以文件名不变。
+    纯 ASCII 文件名原样返回; 同理不能对 latin-1 字符走 latin-1(会把 'é'
+    压成单字节 0xE9, 与客户端发来的 UTF-8 两字节不符), 故只要出现非 ASCII 就透传。
+    只做防注入清理(去路径成分/CR/LF/NUL)。
+    注: 标准做法是 percent-encoding + 设备端解码, 但那要重编 xwebd, 这里选不动设备。
+    """
+    name = (name or "").replace("\\", "/").split("/")[-1]
+    name = name.replace("\r", "").replace("\n", "").replace("\x00", "").strip()
+    if not name or all(ord(c) < 128 for c in name):
+        return name
+    return name.encode("utf-8").decode("latin-1")
 
 
 def _parse_multipart(headers, rfile):
@@ -100,14 +169,23 @@ def _parse_multipart(headers, rfile):
         body = part[header_end + 4:]
         if body.endswith(b"\r\n"):
             body = body[:-2]
+        # 仅取 Content-Disposition 单行解析 name/filename。
+        # 原实现把整个 header 块(含后续 Content-Type 行)按 ";" 切分,
+        # 导致 filename 吞进 '"\r\nContent-Type: text/plain' 而请求被拒,
+        # 表现为上传必失败(2026-12-13 修复)。
+        cd_line = ""
+        for line in header.split("\r\n"):
+            if line.lower().startswith("content-disposition"):
+                cd_line = line
+                break
         name = None
         filename = None
-        for seg in header.split(";"):
+        for seg in cd_line.split(";"):
             seg = seg.strip()
             if seg.startswith("name="):
-                name = seg.split("=", 1)[1].strip('" ')
+                name = _mp_unquote(seg.split("=", 1)[1])
             elif seg.startswith("filename="):
-                filename = seg.split("=", 1)[1].strip('" ')
+                filename = _mp_unquote(seg.split("=", 1)[1])
         if filename:
             result["filename"] = filename
             result["data"] = body
@@ -262,6 +340,31 @@ def _api_info(handler, xwebd, body, query):
         "xwebd_port": xwebd.port if xwebd else XWEBD_PORT,
         "xwebd_connected": xwebd.connected if xwebd else False,
     }
+
+
+@_api_route("GET", "/api/host-history")
+def _api_host_history_get(handler, xwebd, body, query):
+    return {"hosts": _read_host_history()}
+
+
+@_api_route("POST", "/api/host-history")
+def _api_host_history_add(handler, xwebd, body, query):
+    host = (body.get("host", "") if body else "").strip()
+    if not host:
+        return {"error": "host required"}, 400
+    with _host_history_lock:
+        items = _read_host_history()
+        items = [h for h in items if h != host]
+        items.insert(0, host)
+        _write_host_history(items)
+    return {"ok": True, "hosts": items[:HOST_HISTORY_MAX]}
+
+
+@_api_route("DELETE", "/api/host-history")
+def _api_host_history_clear(handler, xwebd, body, query):
+    with _host_history_lock:
+        _write_host_history([])
+    return {"ok": True, "hosts": []}
 
 
 @_api_route("POST", "/api/adb-forward")
@@ -476,7 +579,9 @@ def _api_panel_logs_stream(handler, xwebd, body, query):
                     last_count = current_count
             except Exception:
                 pass
-            time.sleep(1)
+            # 2026-12-13: 1s -> 15s。面板日志是本地文件, 没有实时性需求;
+            # 每个打开的页面一条流, 1 秒一次会把面板 CPU/内存打满。
+            time.sleep(15)
     except (BrokenPipeError, ConnectionResetError):
         pass
     return _STREAM_SENTINEL
@@ -555,7 +660,9 @@ def _api_device_logs_stream(handler, xwebd, body, query):
     fail_count = 0
     try:
         while True:
-            url = "/api/logs?lines=100"
+            # 50 行够看, 设备端 handle_get_logs 每次要 malloc 32KB×4 读日志,
+            # 行数减半直接减半瞬时分配压力(2026-12-13)。
+            url = "/api/logs?lines=50"
             if source and source != "0":
                 url += f"&source={source}"
             result = xwebd._request("GET", url, timeout=3)
@@ -577,7 +684,7 @@ def _api_device_logs_stream(handler, xwebd, body, query):
                 fail_count += 1
                 handler.wfile.write(b": ping\n\n")
                 handler.wfile.flush()
-            time.sleep(5 if fail_count < 3 else 15)
+            time.sleep(15 if fail_count < 3 else 30)
     except (BrokenPipeError, ConnectionResetError, OSError):
         pass
     except Exception as e:
@@ -816,6 +923,76 @@ def _api_files_list(handler, xwebd, body, query):
     return xwebd.list_files(file_path)
 
 
+@_api_route("GET", "/api/memory/probe")
+@_requires_xwebd
+def _api_memory_probe(handler, xwebd, body, query):
+    """读设备内存探针: /var/upgrade/.mem_probe.log 的最后一行, 解析成结构化指标。
+    数据由 sair 的 watchdog 线程每 60s 写一行(device/assistant/src/mem_probe.c),
+    用来判断卡死是整机停摆(free 掉到 0、maxblk 归零)还是本进程堆问题。"""
+    try:
+        url = ("http://%s:%s/api/files/download?path=" % (xwebd.host, xwebd.port)
+               + url_quote("/var/upgrade/.mem_probe.log", safe=""))
+        with urlopen(Request(url), timeout=10) as resp:
+            raw = resp.read().decode("utf-8", "replace")
+    except HTTPError as e:
+        return {"error": "探针文件不可用 (HTTP %s)" % e.code}, 404
+    except Exception as e:
+        return {"error": str(e)}, 502
+
+    lines = [l for l in raw.splitlines() if l.strip()]
+    if not lines:
+        return {"error": "探针文件为空"}, 404
+
+    last = lines[-1]
+    kv = {}
+    for tok in last.split():
+        if "=" in tok:
+            k, v = tok.split("=", 1)
+            kv[k] = v
+
+    def _int(name):
+        v = kv.get(name, "")
+        # heap 在探针里写成 "heap=驻留K/映射大小K", 取前者(驻留), 后者给 heapsz
+        if "/" in v:
+            v = v.split("/")[0]
+        v = v.rstrip("Kks")
+        try:
+            return int(v)
+        except ValueError:
+            return None
+
+    heap_v = kv.get("heap", "")
+    heap_size = None
+    if "/" in heap_v:
+        try:
+            heap_size = int(heap_v.split("/")[1].rstrip("Kks"))
+        except ValueError:
+            heap_size = None
+
+    ts = " ".join(last.split()[:2])
+    return {
+        "ok": True,
+        "time": ts,
+        "samples": len(lines),
+        "m": {
+            "up_s": _int("up"),
+            "rss_kb": _int("rss"),
+            "vsz_kb": _int("vsz"),
+            "heap_rss_kb": _int("heap"),
+            "heap_size_kb": heap_size,
+            "free_kb": _int("free"),
+            "cached_kb": _int("cached"),
+            "slab_kb": _int("slab"),
+            "sunrec_kb": _int("sunrec"),
+            "maxblk_kb": _int("maxblk"),
+            "procs": _int("procs"),
+            "mu_kb": _int("mu"),
+            "mf_kb": _int("mf"),
+            "arena_kb": _int("are"),
+        },
+    }
+
+
 @_api_route("GET", "/api/files/download")
 @_requires_xwebd
 def _api_files_download(handler, xwebd, body, query):
@@ -828,13 +1005,22 @@ def _api_files_download(handler, xwebd, body, query):
         req = Request(url)
         with urlopen(req, timeout=30) as resp:
             content_type = resp.headers.get("Content-Type", "application/octet-stream")
-            handler.send_response(200)
-            handler.send_header("Content-Type", content_type)
-            handler.send_header("Content-Disposition", f'attachment; filename="{os.path.basename(file_path)}"')
+            # 先把正文读完再发响应头: 否则头一发出再抛异常, 客户端会收到
+            # "200 + 0 字节"的空文件, 而不是可读的错误 JSON。(2026-12-13)
             data = resp.read()
-            handler.send_header("Content-Length", str(len(data)))
-            handler.end_headers()
-            handler.wfile.write(data)
+        handler.send_response(200)
+        handler.send_header("Content-Type", content_type)
+        # Content-Disposition 也是头, 纯 str 发送会按 latin-1 编码 → 中文文件名
+        # 抛 UnicodeEncodeError(响应头已发出, 客户端表现为 200 但 0 字节)。
+        # 用 RFC 5987: filename 给 ASCII 兜底, filename* 给 UTF-8 真名。(2026-12-13)
+        _base_name = os.path.basename(file_path)
+        _ascii_name = _base_name.encode("ascii", "replace").decode("ascii").replace('"', "_")
+        handler.send_header("Content-Disposition",
+                            'attachment; filename="%s"; filename*=UTF-8\'\'%s'
+                            % (_ascii_name, url_quote(_base_name, safe='')))
+        handler.send_header("Content-Length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data)
     except HTTPError as e:
         # 设备端拒绝(如 400 越权路径): 透传状态码
         try:
@@ -879,8 +1065,11 @@ def _api_files_upload(handler, xwebd, body, query):
         upload_data = parsed["data"]
         filename = parsed["filename"]
         logger.info("文件上传到设备: %s -> %s", filename, target_path)
-        url = f"http://{xwebd.host}:{xwebd.port}/api/files/upload?path={url_quote(target_path, safe='')}"
-        req = Request(url, data=upload_data, headers={'Content-Type': 'application/octet-stream', 'X-Filename': filename})
+        # 用 /api/upload(raw: Content-Type + X-Filename), 与下面的发送格式匹配;
+        # /api/files/upload 只收 multipart/boundary, 用它会导致 "Missing boundary"(2026-12-13 修复)
+        url = f"http://{xwebd.host}:{xwebd.port}/api/upload?path={url_quote(target_path, safe='')}"
+        # 文件名走 header, 中文名必须做 latin-1 透传, 否则 urllib 抛 UnicodeEncodeError (2026-12-13)
+        req = Request(url, data=upload_data, headers={'Content-Type': 'application/octet-stream', 'X-Filename': _header_safe_filename(filename)})
         try:
             with urlopen(req, timeout=60) as resp:
                 resp_data = json.loads(resp.read())
@@ -1416,6 +1605,9 @@ class ControlPanelHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        # 设备状态类接口一律禁止缓存: 否则浏览器可能复用升级前的错误响应(如 SD 卡白名单报错)
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+        self.send_header("Pragma", "no-cache")
         self.end_headers()
         try:
             self.wfile.write(body)
@@ -1591,10 +1783,16 @@ class ControlPanelHandler(BaseHTTPRequestHandler):
             if header_end < 0:
                 continue
             header = part[:header_end].decode("utf-8", errors="replace")
-            for seg in header.split(";"):
-                seg = seg.strip()
-                if seg.startswith("filename="):
-                    filename = seg.split("=", 1)[1].strip('" ')
+            # 只解析 Content-Disposition 单行: 原先把整块 header 按 ';' 切,
+            # filename 会吞掉后面的 Content-Type 行, 落盘名字变成 "octet-stream"(2026-12-13)
+            for line in header.split("\r\n"):
+                if not line.lower().startswith("content-disposition"):
+                    continue
+                for seg in line.split(";"):
+                    seg = seg.strip()
+                    if seg.startswith("filename="):
+                        filename = _mp_unquote(seg.split("=", 1)[1])
+                break
             file_data = part[header_end + 4:]
             if file_data.endswith(b"\r\n"):
                 file_data = file_data[:-2]
@@ -1621,7 +1819,7 @@ class ControlPanelHandler(BaseHTTPRequestHandler):
             req = Request(
                 url, data=req_data, method="POST",
                 headers={"Content-Type": "application/octet-stream",
-                         "X-Filename": os.path.basename(filename)})
+                         "X-Filename": _header_safe_filename(os.path.basename(filename))})
             with _upload_progress_lock:
                 _upload_progress[upload_id] = {"progress": 75, "status": "forwarding", "method": "http"}
             with urlopen(req, timeout=120) as resp:

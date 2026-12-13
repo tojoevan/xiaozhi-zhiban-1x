@@ -4,24 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>小智 · 智伴</title>
-<link rel="stylesheet" href="/style.css?v=35">
+<link rel="stylesheet" href="/style.css?v=49">
 </head>
-<body>
+<body class="light">
 <canvas id="particles"></canvas>
 
 <nav class="nav">
-  <div class="nav-left">
-    <div class="mode-switch" id="modeSwitch" onclick="toggleMode()">
-      <div class="mode-track" id="modeTrack">
-        <span class="mode-label mode-label-right" id="modeLabelRight">有线</span>
-        <span class="mode-label mode-label-left" id="modeLabelLeft">无线</span>
-        <div class="mode-thumb" id="modeThumb">
-          <svg class="mode-icon mode-icon-usb" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="8" y="2" width="8" height="6" rx="1"/><path d="M12 8v6"/><path d="M8 14h8"/><circle cx="9" cy="20" r="2"/><circle cx="15" cy="20" r="2"/><path d="M9 18v-4"/><path d="M15 18v-4"/></svg>
-          <svg class="mode-icon mode-icon-wifi" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor"/></svg>
-        </div>
-      </div>
-    </div>
-  </div>
   <div class="nav-brand">
     <h1>小智 · 智伴</h1>
     <span>设备控制面板</span>
@@ -33,11 +21,21 @@
     <a href="https://gitee.com/beichen929/xiaozhi-zhiban" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm" title="Gitee">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M11.984 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.016 0zm6.09 5.333c.328 0 .593.266.592.593v1.482a.594.594 0 0 1-.593.592H9.777c-.982 0-1.778.796-1.778 1.778v5.926c0 .982.796 1.778 1.778 1.778h4.452c.982 0 1.778-.796 1.778-1.778v-.296a.593.593 0 0 0-.592-.593h-2.963a.593.593 0 0 1-.593-.592v-1.482a.593.593 0 0 1 .593-.592h5.185c.328 0 .593.265.593.592v3.408a4 4 0 0 1-4 4H9.482a4 4 0 0 1-4-4V9.778a4 4 0 0 1 4-4h8.592z"/></svg>
     </a>
+    <button class="btn btn-ghost btn-sm" id="themeBtn" onclick="toggleTheme()" title="切换浅色/深色模式">深色模式</button>
     <button class="btn btn-ghost btn-sm" onclick="showHelp()">帮助</button>
   </div>
 </nav>
 
 <main class="container">
+  <div class="top-tabs" id="topTabs" role="tablist" aria-label="面板分区">
+    <button class="top-tab active" id="tabBtnConnect" role="tab" aria-selected="true" aria-controls="tabConnect" onclick="switchTab('connect')">连接</button>
+    <button class="top-tab" id="tabBtnKernel" role="tab" aria-selected="false" aria-controls="tabKernel" onclick="switchTab('kernel')">内核管理</button>
+    <button class="top-tab" id="tabBtnAssistant" role="tab" aria-selected="false" aria-controls="tabAssistant" onclick="switchTab('assistant')">助手管理</button>
+    <button class="top-tab" id="tabBtnDevice" role="tab" aria-selected="false" aria-controls="tabDevice" onclick="switchTab('device')">设备管理</button>
+    <button class="top-tab" id="tabBtnClassic" role="tab" aria-selected="false" aria-controls="tabClassic" onclick="switchTab('classic')">控制面板</button>
+  </div>
+
+  <section class="tab-view" id="tabClassic" role="tabpanel" aria-labelledby="tabBtnClassic" hidden>
   <div class="panels-viewport">
     <div class="panels-slider" id="panelsSlider">
 
@@ -222,11 +220,12 @@
             </div>
             <div class="section-overlay" id="xwebdOverlay" style="display:none"><div class="spinner"></div></div>
           </section>
+
         </div>
 
-        <!-- 第二排: 插件管理 + 助手环境自检 (fill-row: 卡片等高, 滚动区填满) -->
+        <!-- 第二排: 插件管理 + 助手环境自检 (与内核页签共享同一份卡片, 按页签移动) -->
         <div class="grid-2col fill-row">
-          <section class="card">
+          <section class="card" id="plugCard">
             <div class="card-header"><h2>插件管理</h2><div class="card-actions"><button class="btn btn-ghost btn-sm" onclick="refreshPlugins()">刷新</button><button class="btn btn-primary btn-sm" onclick="showPluginInstall()">安装插件</button></div></div>
             <div class="plugin-list" id="plugList">
               <div class="empty-state">等待连接设备...</div>
@@ -234,7 +233,7 @@
             <div class="plugin-tip">插件按需安装、独立进程运行：单个插件崩溃不影响系统，卸载后相关面板功能自动回落到内置实现</div>
           </section>
 
-          <section class="card">
+          <section class="card" id="diagCard">
             <div class="card-header">
               <h2>助手环境自检</h2>
               <div class="card-actions">
@@ -413,7 +412,7 @@
 
         <!-- 第三排: 进程管理 + 文件管理 -->
         <div class="grid-2col">
-          <section class="card">
+          <section class="card" id="processCard">
             <div class="card-header"><h2>进程管理</h2><span id="processSummary" class="process-summary"></span><div class="card-actions"><button class="btn btn-ghost btn-sm" onclick="refreshProcesses()">刷新</button></div></div>
             <div id="processContainer" class="process-container">
               <div class="empty-state">等待连接设备...</div>
@@ -421,7 +420,7 @@
             <div class="section-overlay" id="processOverlay" style="display:none"><div class="spinner"></div></div>
           </section>
 
-          <section class="card">
+          <section class="card" id="fileCard">
             <div class="card-header">
               <h2>文件管理</h2>
               <div class="card-actions">
@@ -515,6 +514,129 @@
 
     </div>
   </div>
+  </section>
+
+  <!-- ==================== 连接（第一页签：有线扫描 + 无线 IP） ==================== -->
+  <section class="tab-view" id="tabConnect" role="tabpanel" aria-labelledby="tabBtnConnect">
+    <div class="panel-page-inner">
+      <div class="grid-2col">
+        <div class="connect-left">
+          <section class="card">
+            <div class="card-header"><h2>有线连接（USB / ADB）</h2><div class="card-actions"><button class="btn btn-primary btn-sm" onclick="adbDetect()" id="btnAdbDetectConnect">扫描设备</button><button class="btn btn-ghost btn-sm" onclick="adbDisconnect()" id="btnAdbDisconnectConnect" style="display:none">断开</button></div></div>
+            <p class="lab-hint">扫描后点击设备即可选中连接，用于部署与底层维护。</p>
+            <div id="adbDeviceListConnect" class="adb-device-list">
+              <div class="empty-state">点击「扫描设备」检测通过USB连接的设备</div>
+            </div>
+            <div id="adbDeviceInfoConnect" style="display:none;margin-top:14px">
+              <div class="stat-grid">
+                <div class="stat-item"><span class="stat-label">设备型号</span><span id="adbModelConnect" class="stat-value">--</span></div>
+                <div class="stat-item"><span class="stat-label">设备IP</span><span id="adbIpConnect" class="stat-value">--</span></div>
+                <div class="stat-item"><span class="stat-label">运行时间</span><span id="adbUptimeConnect" class="stat-value">--</span></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-header"><h2>无线连接（设备 IP）</h2><div class="card-actions"><button class="btn btn-ghost btn-sm" onclick="clearHostHistory()">清除历史</button></div></div>
+            <p class="lab-hint">通过设备 IP 连接 xwebd 与语音助手；成功地址自动保存，点历史即可填入。</p>
+            <div class="connect-bar">
+              <span id="connStatusConnect" class="status-pill offline"><span class="status-dot offline"></span>离线</span>
+              <input type="text" id="connectHost" class="input-host" list="connectHostList" placeholder="设备IP / localhost" style="flex:1">
+              <datalist id="connectHostList"></datalist>
+              <button class="btn btn-primary" id="btnConnectTab" onclick="connectFromTab()">连接</button>
+            </div>
+            <div id="hostHistory" class="host-history"></div>
+          </section>
+        </div>
+
+        <section class="card" id="connDeviceStatusCard">
+          <div class="card-header"><h2>设备状态</h2><div class="card-actions"><span id="connDevState" class="status-pill offline"><span class="status-dot offline"></span>离线</span></div></div>
+          <div class="stat-grid">
+            <div class="stat-item"><span class="stat-label">设备型号</span><span id="connDevModel" class="stat-value">--</span></div>
+            <div class="stat-item"><span class="stat-label">内核版本</span><span id="connDevKernel" class="stat-value">--</span></div>
+            <div class="stat-item"><span class="stat-label">CPU</span><span id="connDevCpu" class="stat-value">--</span></div>
+            <div class="stat-item"><span class="stat-label">CPU占用</span><span id="connDevCpuUsage" class="stat-value">--</span></div>
+            <div class="stat-item"><span class="stat-label">内存</span><span id="connDevMem" class="stat-value">--</span></div>
+            <div class="stat-item"><span class="stat-label">磁盘</span><span id="connDevDisk" class="stat-value">--</span></div>
+            <div class="stat-item"><span class="stat-label">磁盘剩余</span><span id="connDevDiskFree" class="stat-value">--</span></div>
+            <div class="stat-item"><span class="stat-label">运行时间</span><span id="connDevUptime" class="stat-value">--</span></div>
+            <div class="stat-item"><span class="stat-label">电量</span><span id="connDevBattery" class="stat-value">--</span></div>
+            <div class="stat-item"><span class="stat-label">WiFi</span><span id="connDevWifi" class="stat-value">--</span></div>
+            <div class="stat-item"><span class="stat-label">设备IP</span><span id="connDevIp" class="stat-value">--</span></div>
+            <div class="stat-item"><span class="stat-label">助手状态</span><span id="connDevAssistantState" class="stat-value">--</span></div>
+            <div class="stat-item"><span class="stat-label">助手安装</span><span id="connDevAssistantInstalled" class="stat-value">--</span></div>
+            <div class="stat-item"><span class="stat-label">助手运行</span><span id="connDevAssistantRunning" class="stat-value">--</span></div>
+            <div class="stat-item"><span class="stat-label">助手版本</span><span id="connDevAssistantVersion" class="stat-value">--</span></div>
+            <div class="stat-item"><span class="stat-label">激活码</span><span id="connDevActivation" class="stat-value">--</span></div>
+            <div class="stat-item"><span class="stat-label">按键背光</span><span id="connDevBacklight" class="stat-value">--</span></div>
+            <div class="stat-item stat-item-wide"><span class="stat-label">WS地址</span><span id="connDevWsUrl" class="stat-value">--</span></div>
+          </div>
+          <p class="lab-hint" style="margin-top:14px">连接后自动显示设备状态；完整控制请到「控制面板」页签。</p>
+        </section>
+      </div>
+      <p class="lab-hint">连接建立后，可到「内核管理」页签管理面板内核，或到「控制面板」使用部署、插件、文件、日志等完整功能。</p>
+    </div>
+  </section>
+
+  <!-- ==================== 内核管理（第二页签，由原无线页卡片整块搬入，元素 ID 不变） ==================== -->
+  <section class="tab-view" id="tabKernel" role="tabpanel" aria-labelledby="tabBtnKernel" hidden>
+    <div class="panel-page-inner">
+      <p class="lab-hint">面板内核（xwebd）运行在设备上，提供设备控制、插件与日志服务。需先到「连接」页签建立连接。此页与「控制面板」共享同一份卡片，切到此页即移入、切回即归位。</p>
+      <div class="grid-2col fill-row" id="kernelSharedGrid">
+        <!-- 面板内核管理 + 插件管理: 由 switchTab() 从控制面板无线页移入/移回 -->
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 助手管理（第三页签：语音助手管理 + 助手环境自检） ==================== -->
+  <section class="tab-view" id="tabAssistant" role="tabpanel" aria-labelledby="tabBtnAssistant" hidden>
+    <div class="panel-page-inner">
+      <p class="lab-hint">语音助手（sair）运行在设备上，负责唤醒、识别与会话。此页与「控制面板」共享同一份卡片，切到此页即移入、切回即归位。</p>
+      <div class="assistant-shared-stack" id="assistantSharedGrid">
+        <!-- 语音助手管理 + 助手环境自检: 由 switchTab() 从控制面板移入/移回 -->
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 设备管理（第四页签：进程管理 + 文件管理 + SD 卡文件管理） ==================== -->
+  <section class="tab-view" id="tabDevice" role="tabpanel" aria-labelledby="tabBtnDevice" hidden>
+    <div class="panel-page-inner">
+      <p class="lab-hint">设备层面的进程与文件管理。进程/文件卡与「控制面板」共享同一份，切到此页即移入、切回即归位；SD 卡管理仅本页提供。</p>
+      <div class="grid-2col" id="deviceSharedGrid">
+        <!-- 进程管理 + 文件管理: 由 switchTab() 从控制面板移入/移回 -->
+      </div>
+
+      <section class="card" id="sdcardCard">
+        <div class="card-header">
+          <h2>SD 卡文件管理</h2>
+          <div class="card-actions">
+            <span id="sdcardStatus" class="process-summary"></span>
+            <button class="btn btn-ghost btn-sm" onclick="refreshSdcardWithFlash()">刷新</button>
+            <button class="btn btn-accent btn-sm" onclick="triggerSdcardUpload()">上传</button>
+            <input type="file" id="sdcardUploadFile" class="file-input" onchange="doSdcardUpload()" multiple>
+          </div>
+        </div>
+        <div id="sdcardContainer" class="file-container">
+          <div class="empty-state">连接设备后可浏览 SD 卡（/mnt/card）</div>
+        </div>
+      </section>
+
+      <section class="card" id="memProbeCard">
+        <div class="card-header">
+          <h2>内存探针</h2>
+          <div class="card-actions">
+            <span id="memProbeTime" class="process-summary"></span>
+            <button class="btn btn-ghost btn-sm" onclick="refreshMemProbe(true)">刷新</button>
+          </div>
+        </div>
+        <p class="lab-hint">助手每 60 秒采样一次（系统内存 + 自身堆），写入设备 /var/upgrade/.mem_probe.log。<b>最大连续块</b>是当前能一次分配到的最大连续内存，低于 128KB 时大块分配会走同步回收（整机卡顿）。</p>
+        <div id="memProbeGrid" class="mem-probe-grid">
+          <div class="empty-state">连接设备后显示</div>
+        </div>
+      </section>
+    </div>
+  </section>
+
 </main>
 
 <footer class="footer">
@@ -677,6 +799,6 @@
   </div>
 </div>
 
-<script src="/app.js?v=53"></script>
+<script src="/app.js?v=74"></script>
 </body>
 </html>

@@ -1,8 +1,10 @@
 var S = {
+    tab: 'connect',
     mode: 'wired',
     adb: { serial: null, connected: false },
     wl: { host: '', connected: false, xwebd: false, sair: false },
     currentPath: '/var/upgrade',
+    sdPath: '/mnt/card',  /* SD 卡文件管理独立路径(设备页独有) */
     busy: false,
     timers: { status: null, adbInfo: null, reboot: null, panelLogPoll: null },
     rebootStart: 0,
@@ -14,7 +16,8 @@ var S = {
     usbMode: '',
     svcData: null,
     lightsCtrl: null,
-    batteryDetail: null
+    batteryDetail: null,
+    hostHistory: null  /* 连接地址历史: 服务端本地文件为准, 此为主线程缓存 */
 };
 
 /* 设备助手固件内置 MCP 工具（与 sair mcp_handler.c 同步维护，只读参考） */
@@ -313,6 +316,267 @@ function resolveConfirm(result) {
     });
 })();
 
+// ==================== 顶层页签 ====================
+/* 顶层页签切换: 只切 section 的 hidden, 不碰原有 wired/wireless
+ * 状态机、轮询和日志逻辑。切回原页时重算 viewport 高度(它原本由 applyMode 驱动) */
+function switchTab(name) {
+    var tabs = ['connect', 'kernel', 'assistant', 'device', 'classic'];
+    if (tabs.indexOf(name) < 0) name = 'connect';
+    S.tab = name;
+    tabs.forEach(function(t) {
+        var suffix = t.charAt(0).toUpperCase() + t.slice(1);
+        $('tab' + suffix).hidden = (t !== name);
+        var btn = $('tabBtn' + suffix);
+        btn.classList.toggle('active', t === name);
+        btn.setAttribute('aria-selected', String(t === name));
+    });
+    moveSharedCards(name === 'kernel'); /* 面板内核+插件卡在控制面板/内核页签间共享 */
+    moveAssistantCards(name === 'assistant'); /* 语音助手+自检卡在控制面板/助手页签间共享 */
+    moveDeviceCards(name === 'device'); /* 进程+文件卡在控制面板/设备页签间共享 */
+    if (name === 'classic' || name === 'assistant' || name === 'device') requestAnimationFrame(updateViewportHeight);
+    if (name === 'connect') { loadHostHistory(); syncConnectTabBtn(); }
+    if (name === 'device') { refreshSdcard(); refreshMemProbe(); }
+    syncLogStreams(); /* 日志卡只在 classic 页签, 离开就断流, 回来再连 */
+}
+
+/* 共享卡归位: 必须**倒序**处理。
+ * 正序时, 同父相邻卡的前一张会以"还在别处的后一张"当锚点(锚点校验失败→退化成 append),
+ * 导致归位后顺序错乱(2026-12-13 由 test_device_tab 抓到: processCard/fileCard 同属第三排)。
+ * 倒序时后一张先回到原位, 前一张就能以它作有效锚点。不同父节点时倒序结果与正序一致。 */
+function restoreSharedCards(home) {
+    for (var i = home.length - 1; i >= 0; i--) {
+        var h = home[i];
+        if (h.el.parentNode !== h.parent) {
+            h.parent.insertBefore(h.el, h.next && h.next.parentNode === h.parent ? h.next : null);
+        }
+    }
+}
+
+/* 面板内核管理 + 插件管理两张卡: 同一份 DOM, 切到内核页签时移入, 切回时归位到控制面板无线页原位置.
+ * 首次调用记录原父节点/兄弟节点作为"家", 之后仅做移动, ID 不变、状态不丢. */
+function moveSharedCards(toKernel) {
+    var xw = $('xwebdSection'), plug = $('plugCard'), grid = $('kernelSharedGrid');
+    if (!xw || !plug || !grid) return;
+    if (!S._sharedCardHome) {
+        S._sharedCardHome = [
+            { el: xw, parent: xw.parentNode, next: xw.nextSibling },
+            { el: plug, parent: plug.parentNode, next: plug.nextSibling }
+        ];
+    }
+    if (toKernel) {
+        grid.appendChild(xw);
+        grid.appendChild(plug);
+    } else {
+        restoreSharedCards(S._sharedCardHome);
+    }
+}
+
+/* 语音助手管理 + 助手环境自检两张卡: 同一份 DOM, 切到助手页签时移入, 切回归位(方案同 moveSharedCards).
+ * 顺序: 语音助手管理在上, 环境自检在下. ID 不变, 配置/按钮等操作仍是同一元素. */
+function moveAssistantCards(toAssistant) {
+    var asst = $('assistantSection'), diag = $('diagCard'), grid = $('assistantSharedGrid');
+    if (!asst || !diag || !grid) return;
+    if (!S._assistantCardHome) {
+        S._assistantCardHome = [
+            { el: asst, parent: asst.parentNode, next: asst.nextSibling },
+            { el: diag, parent: diag.parentNode, next: diag.nextSibling }
+        ];
+    }
+    if (toAssistant) {
+        grid.appendChild(asst);
+        grid.appendChild(diag);
+    } else {
+        restoreSharedCards(S._assistantCardHome);
+    }
+}
+
+/* 进程管理 + 文件管理两张卡: 同一份 DOM, 切到设备页签时移入并排, 切回归位(方案同前).
+ * SD 卡文件管理卡是设备页独有(静态在 tabDevice 内), 不参与移动. */
+function moveDeviceCards(toDevice) {
+    var proc = $('processCard'), file = $('fileCard'), grid = $('deviceSharedGrid');
+    if (!proc || !file || !grid) return;
+    if (!S._deviceCardHome) {
+        S._deviceCardHome = [
+            { el: proc, parent: proc.parentNode, next: proc.nextSibling },
+            { el: file, parent: file.parentNode, next: file.nextSibling }
+        ];
+    }
+    if (toDevice) {
+        grid.appendChild(proc);
+        grid.appendChild(file);
+    } else {
+        restoreSharedCards(S._deviceCardHome);
+    }
+}
+
+// ---- 连接地址历史(2026-12-13): 只存最近 6 个成功地址, 存服务端本地文件(~/.xiaozhi-zhiban/host_history.json) ----
+var HOST_HISTORY_KEY = 'zb_host_history';  /* 仅作后端不可用时的兜底 */
+var THEME_KEY = 'zb_theme';
+var CONN_KEY = 'zb_conn';
+
+/* 连接态快照(2026-12-13): 后端 xwebd 是全局单例, 刷新页面不断设备连接,
+ * 只丢前端 JS 状态。存下这次连接方式供刷新后静默复原, 免去每次手动重连 */
+function saveConnState(state) {
+    try { localStorage.setItem(CONN_KEY, JSON.stringify(state)); } catch (e) {}
+}
+function clearConnState() {
+    try { localStorage.removeItem(CONN_KEY); } catch (e) {}
+}
+function getConnState() {
+    try { return JSON.parse(localStorage.getItem(CONN_KEY) || 'null'); } catch (e) { return null; }
+}
+
+/* 读: 同步返回内存缓存(未加载则回落 localStorage 兜底), 保持调用方接口不变 */
+function getHostHistory() {
+    if (Array.isArray(S.hostHistory)) return S.hostHistory.slice(0, 6);
+    try {
+        var v = JSON.parse(localStorage.getItem(HOST_HISTORY_KEY) || '[]');
+        return Array.isArray(v) ? v.slice(0, 6) : [];
+    } catch (e) { return []; }
+}
+
+function _setHostHistory(list) {
+    S.hostHistory = Array.isArray(list) ? list.slice(0, 6) : [];
+    try { localStorage.setItem(HOST_HISTORY_KEY, JSON.stringify(S.hostHistory)); } catch (e) {}
+    renderHostHistory();
+}
+
+/* 从服务端本地文件加载历史(换浏览器/换端口都能读到同一份) */
+async function loadHostHistory() {
+    try {
+        var r = await api('/api/host-history');
+        if (r && !r.error) { _setHostHistory(r.hosts || []); return; }
+    } catch (e) {}
+    renderHostHistory();  /* 后端不可用时仍渲染兜底缓存 */
+}
+
+/* 写: 服务端为准, 后端返回最新列表回写缓存 */
+async function saveHostHistory(host) {
+    host = (host || '').trim();
+    if (!host) return;
+    var optimistic = getHostHistory().filter(function(h) { return h !== host; });
+    optimistic.unshift(host);
+    _setHostHistory(optimistic);  /* 立即更新 UI, 不等网络 */
+    try {
+        var r = await api('/api/host-history', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host: host }) });
+        if (r && !r.error && Array.isArray(r.hosts)) _setHostHistory(r.hosts);
+    } catch (e) {}
+}
+
+async function clearHostHistory() {
+    S.hostHistory = [];
+    try { localStorage.removeItem(HOST_HISTORY_KEY); } catch (e) {}
+    renderHostHistory();
+    try { await api('/api/host-history', { method: 'DELETE' }); } catch (e) {}
+    toast('已清除连接地址历史', 'info');
+}
+
+function pickHost(host) {
+    $('connectHost').value = host;
+    $('deviceHost').value = host;
+    toast('已填入 ' + host, 'info');
+}
+
+function renderHostHistory() {
+    var box = $('hostHistory');
+    var dl = $('connectHostList');
+    if (!box || !dl) return;
+    var list = getHostHistory();
+    box.innerHTML = '';
+    dl.innerHTML = '';
+    if (!list.length) {
+        box.innerHTML = '<span class="host-empty">暂无历史，连接成功后自动保存</span>';
+        return;
+    }
+    list.forEach(function(h) {
+        var opt = document.createElement('option');
+        opt.value = h;
+        dl.appendChild(opt);
+        var chip = document.createElement('button');
+        chip.className = 'host-chip';
+        chip.textContent = h;
+        chip.onclick = (function(x) { return function() { pickHost(x); }; })(h);
+        box.appendChild(chip);
+    });
+}
+
+function connectFromTab() {
+    /* 已连接时点击 = 断开, 不必再校验 host */
+    if (!S.wl.connected) {
+        var host = $('connectHost').value.trim();
+        if (!host) { toast('请输入设备IP地址', 'error'); return; }
+        $('deviceHost').value = host;
+        setMode('wireless');
+    }
+    connectDevice();
+}
+
+async function initConnectionPrefs() {
+    await loadHostHistory();  /* 先读服务端历史, 再回填默认地址 */
+    var last = getHostHistory()[0];
+    if (last && !$('deviceHost').value) {
+        $('deviceHost').value = last;
+        $('connectHost').value = last;
+    }
+}
+
+/* 刷新后静默复原连接(2026-12-13): 后端 xwebd 是全局单例, 刷新不断设备连接,
+ * 这里只把前端状态/轮询接回去; 后端已断或设备已拔则清快照, 不假装在线 */
+async function restoreConnection() {
+    var snap = getConnState();
+    if (!snap) return;
+    if (snap.mode === 'wireless' && snap.host) {
+        var info = await api('/api/info');
+        if (info && info.xwebd_connected) {
+            var host = snap.host;
+            setMode('wireless');
+            S.wl.host = host;
+            $('deviceHost').value = host;
+            if ($('connectHost')) $('connectHost').value = host;
+            S.wl.connected = true;
+            S.wl.xwebd = true;
+            updateConnUI(true);
+            $('btnConnect').textContent = '断开';
+            $('btnConnect').className = 'btn btn-danger';
+            $('btnConnect').disabled = false;
+            syncConnectTabBtn();
+            updateConnStatus('xwebdConnStatus', true);
+            startPolling();
+            refreshAll();
+            var ar = await api('/api/assistant/status');
+            var ad = ar.data || ar;
+            S.wl.sair = !ar.error && !!ad.running;
+            updateConnStatus('assistantConnStatus', S.wl.sair);
+            updateSairLocks();
+            return;
+        }
+    } else if (snap.mode === 'wired' && snap.serial) {
+        var r = await api('/api/adb/devices');
+        var found = (r.devices || []).some(function(d) { return d.serial === snap.serial; });
+        if (found) {
+            await selectAdbDevice(snap.serial);
+            return;
+        }
+    }
+    clearConnState();
+}
+
+// ---- 浅色模式 ----
+function applyTheme() {
+    /* 默认浅色(2026-12-13): 只有用户显式选过深色才回退深色 */
+    var light = true;
+    try { light = localStorage.getItem(THEME_KEY) !== 'dark'; } catch (e) {}
+    document.body.classList.toggle('light', light);
+    var btn = $('themeBtn');
+    if (btn) btn.textContent = light ? '深色模式' : '浅色模式';
+}
+
+function toggleTheme() {
+    var light = !document.body.classList.contains('light');
+    try { localStorage.setItem(THEME_KEY, light ? 'light' : 'dark'); } catch (e) {}
+    applyTheme();
+}
+
 // ==================== Mode Switching ====================
 
 function toggleMode() {
@@ -320,16 +584,15 @@ function toggleMode() {
     applyMode();
 }
 
+function setMode(mode) {
+    if (S.mode !== mode) toggleMode();
+}
+
 function applyMode() {
     var track = $('modeTrack');
     var slider = $('panelsSlider');
-    if (S.mode === 'wireless') {
-        track.classList.add('wireless');
-        slider.classList.add('show-wireless');
-    } else {
-        track.classList.remove('wireless');
-        slider.classList.remove('show-wireless');
-    }
+    if (track) track.classList.toggle('wireless', S.mode === 'wireless');
+    if (slider) slider.classList.toggle('show-wireless', S.mode === 'wireless');
     updateViewportHeight();
 }
 
@@ -350,6 +613,31 @@ function updateViewportHeight() {
 }
 
 // ==================== Formatting ====================
+
+/* 顶部页签固定(2026-12-13)
+ * CSS 用 position:sticky 让页签粘住, 但偏移量必须是导航栏**实测高度**:
+ * 窄屏(<=900px)时 nav 会 flex-wrap 换行、height:auto 变高, 写死 64px 会留缝或压住页签。
+ * 故把实测高度写进 --nav-h; nav 用 ResizeObserver 跟踪, 视口变化也能跟上。
+ * is-stuck 仅在真正滚动后加, 用于画一条细分割线(顶部时与导航栏底线重复)。 */
+function initStickyTabs() {
+    var nav = document.querySelector('.nav');
+    var tabs = $('topTabs');
+    if (!nav || !tabs) return;
+
+    function syncNavH() {
+        var h = nav.offsetHeight || 64;
+        document.documentElement.style.setProperty('--nav-h', h + 'px');
+        syncStuck();
+    }
+    function syncStuck() {
+        tabs.classList.toggle('is-stuck', (window.scrollY || window.pageYOffset || 0) > 2);
+    }
+
+    syncNavH();
+    window.addEventListener('scroll', syncStuck, { passive: true });
+    window.addEventListener('resize', syncNavH);
+    if (window.ResizeObserver) new ResizeObserver(syncNavH).observe(nav);
+}
 
 function formatUptime(seconds) {
     if (!seconds && seconds !== 0) return '--';
@@ -418,27 +706,32 @@ function renderLogLine(l) {
 // ==================== ADB (Wired Mode) ====================
 
 async function adbDetect() {
-    var btn = $('btnAdbDetect');
-    btn.disabled = true;
-    btn.textContent = '扫描中...';
+    /* 同一份设备列表渲染到两处: 控制面板有线页 + 连接页(第一页签) */
+    var btns = [$('btnAdbDetect'), $('btnAdbDetectConnect')].filter(Boolean);
+    function busy(on) {
+        btns.forEach(function(b) { b.disabled = on; b.textContent = on ? '扫描中...' : '扫描设备'; });
+    }
+    busy(true);
     showWait('正在扫描USB设备', 15);
     try {
         var r = await api('/api/adb/devices');
     } finally {
         hideWait();
-        btn.disabled = false;
-        btn.textContent = '扫描设备';
+        busy(false);
     }
 
+    var lists = [$('adbDeviceList'), $('adbDeviceListConnect')].filter(Boolean);
+    function setLists(html) { lists.forEach(function(el) { el.innerHTML = html; }); }
+
     if (r.error) {
-        $('adbDeviceList').innerHTML = '<div class="empty-state">ADB 不可用：' + escapeHtml(r.error) + '</div>';
+        setLists('<div class="empty-state">ADB 不可用：' + escapeHtml(r.error) + '</div>');
         toast('ADB 不可用', 'error');
         return;
     }
 
     var devices = r.devices || [];
     if (!devices.length) {
-        $('adbDeviceList').innerHTML = '<div class="empty-state">未检测到设备<br><small>请确认：①USB线支持数据传输 ②设备已开启USB调试 ③设备已授权此电脑 ④Win7 需手动安装设备 USB 驱动并优先使用 USB2.0 端口（Win10/11 通常免驱）</small></div>';
+        setLists('<div class="empty-state">未检测到设备<br><small>请确认：①USB线支持数据传输 ②设备已开启USB调试 ③设备已授权此电脑 ④Win7 需手动安装设备 USB 驱动并优先使用 USB2.0 端口（Win10/11 通常免驱）</small></div>');
         toast('未检测到ADB设备', 'info');
         return;
     }
@@ -473,14 +766,16 @@ async function adbDetect() {
         }
         html += '</div></div>';
     }
-    $('adbDeviceList').innerHTML = html;
+    setLists(html);
 
-    var items = $('adbDeviceList').querySelectorAll('.adb-device-item[data-serial]');
-    for (var idx = 0; idx < items.length; idx++) {
-        items[idx].addEventListener('click', (function(el) {
-            return function() { selectAdbDevice(el.getAttribute('data-serial')); };
-        })(items[idx]));
-    }
+    lists.forEach(function(box) {
+        var items = box.querySelectorAll('.adb-device-item[data-serial]');
+        for (var idx = 0; idx < items.length; idx++) {
+            items[idx].addEventListener('click', (function(el) {
+                return function() { selectAdbDevice(el.getAttribute('data-serial')); };
+            })(items[idx]));
+        }
+    });
 
     if (!S.adb.serial && devices.length === 1) selectAdbDevice(devices[0].serial);
     toast('检测到 ' + devices.length + ' 台设备', 'success');
@@ -489,10 +784,16 @@ async function adbDetect() {
 
 function adbDisconnect() {
     if (S.timers.adbInfo) { clearInterval(S.timers.adbInfo); S.timers.adbInfo = null; }
+    clearConnState();
+    resetConnDevCard();
     S.adb.serial = null;
     S.adb.connected = false;
-    $('btnAdbDisconnect').style.display = 'none';
-    $('adbDeviceInfo').style.display = 'none';
+    ['btnAdbDisconnect', 'btnAdbDisconnectConnect'].forEach(function(id) {
+        var el = $(id); if (el) el.style.display = 'none';
+    });
+    ['adbDeviceInfo', 'adbDeviceInfoConnect'].forEach(function(id) {
+        var el = $(id); if (el) el.style.display = 'none';
+    });
     $('adbXwebdStatus').textContent = '未检测';
     $('adbXwebdStatus').className = 'svc-status svc-unknown';
     $('adbSairStatus').textContent = '未检测';
@@ -502,13 +803,16 @@ function adbDisconnect() {
     $('btnAdbRestartXwebd').style.display = 'none';
     $('btnAdbRemoveXwebd').style.display = 'none';
     $('wiredDiagContainer').innerHTML = '<div class="empty-state">部署前点击「运行自检」检测设备是否满足 xwebd 运行环境</div>';
-    $('adbDeviceList').innerHTML = '<div class="empty-state">点击「扫描设备」检测通过USB连接的设备</div>';
+    ['adbDeviceList', 'adbDeviceListConnect'].forEach(function(id) {
+        var el = $(id); if (el) el.innerHTML = '<div class="empty-state">点击「扫描设备」检测通过USB连接的设备</div>';
+    });
     toast('已断开设备连接', 'info');
 }
 
 async function selectAdbDevice(serial) {
     if (S.wl.connected) {
         stopPolling();
+        clearConnState();
         S.wl.connected = false;
         S.wl.xwebd = false;
         S.wl.sair = false;
@@ -522,7 +826,11 @@ async function selectAdbDevice(serial) {
     }
     S.adb.serial = serial;
     S.adb.connected = true;
-    $('btnAdbDisconnect').style.display = '';
+    saveConnState({ mode: 'wired', serial: serial });
+    setMode('wired');
+    ['btnAdbDisconnect', 'btnAdbDisconnectConnect'].forEach(function(id) {
+        var el = $(id); if (el) el.style.display = '';
+    });
     var items = document.querySelectorAll('.adb-device-item');
     for (var i = 0; i < items.length; i++) {
         items[i].classList.toggle('selected', items[i].getAttribute('data-serial') === serial);
@@ -624,6 +932,14 @@ async function adbRefreshDeviceInfo() {
     $('adbUptime').textContent = formatUptime(r.uptime_s);
     $('adbMem').textContent = formatMem(r.mem_free_kb, r.mem_total_kb, r.mem_cached_kb);
     $('adbDisk').textContent = formatDisk(r.disk_used_kb, r.disk_total_kb);
+    /* 连接页(第一页签)同步设备简要信息 */
+    if ($('adbDeviceInfoConnect')) {
+        $('adbDeviceInfoConnect').style.display = '';
+        $('adbModelConnect').textContent = r.model || '--';
+        $('adbIpConnect').textContent = r.wifi_ip || '--';
+        $('adbUptimeConnect').textContent = formatUptime(r.uptime_s);
+    }
+    syncConnDevCard(r); /* 连接页右侧状态卡同步 */
     updateViewportHeight();
 }
 
@@ -868,6 +1184,7 @@ async function connectDevice() {
     var btn = $('btnConnect');
     if (S.wl.connected) {
         stopPolling();
+        clearConnState();
         S.wl.connected = false;
         S.wl.xwebd = false;
         S.wl.sair = false;
@@ -877,6 +1194,7 @@ async function connectDevice() {
         $('btnConnect').textContent = '连接';
         $('btnConnect').className = 'btn btn-primary';
         $('btnConnect').disabled = false;
+        syncConnectTabBtn();
         resetWirelessUI();
         toast('已断开连接', 'info');
         return;
@@ -887,6 +1205,7 @@ async function connectDevice() {
     btn.disabled = true;
     btn.textContent = '连接中...';
     flashEl(btn);
+    syncConnectTabBtn();
     showWirelessOverlays();
 
     if (S.adb.serial) {
@@ -911,10 +1230,13 @@ async function connectDevice() {
     if (r.ok && r.xwebd_connected) {
         S.wl.connected = true;
         S.wl.xwebd = true;
+        saveHostHistory(host);
+        saveConnState({ mode: 'wireless', host: host });
         updateConnUI(true);
         btn.textContent = '断开';
         btn.className = 'btn btn-danger';
         btn.disabled = false;
+        syncConnectTabBtn();
         toast('连接设备成功', 'success');
         startPolling();
         refreshAll();
@@ -946,10 +1268,12 @@ async function connectDevice() {
     } finally {
     hideWirelessOverlays();
     if (!S.wl.connected) { btn.disabled = false; btn.textContent = '连接'; btn.className = 'btn btn-primary'; }
+    syncConnectTabBtn();
     }
 }
 
 function resetWirelessUI() {
+    resetConnDevCard();
     $('devModel').textContent = '--';
     $('devKernel').textContent = '--';
     $('devCpu').textContent = '--';
@@ -1031,7 +1355,12 @@ function resetWirelessUI() {
 }
 
 function resetWiredUI() {
-    $('adbDeviceList').innerHTML = '<div class="empty-state">点击「扫描设备」检测通过USB连接的设备</div>';
+    ['adbDeviceList', 'adbDeviceListConnect'].forEach(function(id) {
+        var el = $(id); if (el) el.innerHTML = '<div class="empty-state">点击「扫描设备」检测通过USB连接的设备</div>';
+    });
+    ['adbDeviceInfo', 'adbDeviceInfoConnect'].forEach(function(id) {
+        var el = $(id); if (el) el.style.display = 'none';
+    });
     $('adbDeviceInfo').style.display = 'none';
     $('adbModel').textContent = '--';
     $('adbKernel').textContent = '--';
@@ -1054,14 +1383,65 @@ function resetWiredUI() {
 }
 
 function updateConnUI(online) {
-    var pill = $('connStatus');
-    if (online) {
-        pill.className = 'status-pill online';
-        pill.innerHTML = '<span class="status-dot online"></span>在线';
-    } else {
-        pill.className = 'status-pill offline';
-        pill.innerHTML = '<span class="status-dot offline"></span>离线';
-    }
+    var cls = online ? 'status-pill online' : 'status-pill offline';
+    var html = online ? '<span class="status-dot online"></span>在线' : '<span class="status-dot offline"></span>离线';
+    ['connStatus', 'connStatusConnect', 'connDevState'].forEach(function(id) {
+        var pill = $(id); if (!pill) return;
+        pill.className = cls;
+        pill.innerHTML = html;
+    });
+}
+
+/* 连接页右侧只读设备状态卡: 复用拖拽数据同步填充, 不碰控制面板原卡 */
+var CONN_DEV_FIELDS = [
+    'connDevModel', 'connDevKernel', 'connDevCpu', 'connDevCpuUsage',
+    'connDevMem', 'connDevDisk', 'connDevDiskFree', 'connDevUptime',
+    'connDevBattery', 'connDevWifi', 'connDevIp', 'connDevAssistantState',
+    'connDevAssistantInstalled', 'connDevAssistantRunning', 'connDevAssistantVersion',
+    'connDevActivation', 'connDevBacklight', 'connDevWsUrl'
+];
+
+/* WS地址只显示 /api/status 返回的完整地址(2026-12-13 用户确认):
+ * 设备 ws_url 与 custom_ws_url 值相同, token 属独立字段, 不在连接页显示 */
+function syncConnDevCard(d) {
+    if (!$('connDevModel')) return;
+    var set = function(id, v) { var el = $(id); if (el) el.textContent = (v === undefined || v === null || v === '') ? '--' : v; };
+    var bool = function(v) { return (v === undefined || v === null) ? '--' : (v ? '是' : '否'); };
+    set('connDevModel', d.model);
+    set('connDevKernel', d.kernel);
+    set('connDevCpu', d.cpu);
+    set('connDevCpuUsage', (d.cpu_usage === undefined || d.cpu_usage < 0) ? '--' : d.cpu_usage + '%');
+    set('connDevMem', d.mem_total_kb ? formatMem(d.mem_free_kb, d.mem_total_kb, d.mem_cached_kb) : '--');
+    set('connDevDisk', d.disk_total_kb ? formatDisk(d.disk_used_kb, d.disk_total_kb) : '--');
+    set('connDevDiskFree', d.disk_free_kb ? Math.round(d.disk_free_kb / 1024) + ' MB' : '--');
+    set('connDevUptime', (d.uptime_s === undefined || d.uptime_s === null) ? '--' : formatUptime(d.uptime_s));
+    set('connDevBattery', (d.battery_cap === undefined || d.battery_cap === null || d.battery_cap < 0) ? '--' : d.battery_cap + '%');
+    var wifiOk = d.wifi_connected;
+    if (!wifiOk && d.wifi_ip) wifiOk = true;
+    set('connDevWifi', (d.wifi_connected === undefined || d.wifi_connected === null) ? '--' : (wifiOk ? '已连接' : '未连接'));
+    set('connDevIp', d.wifi_ip);
+    set('connDevAssistantState', STATE_MAP[d.state] || d.state);
+    set('connDevAssistantInstalled', bool(d.assistant_installed));
+    set('connDevAssistantRunning', bool(d.assistant_running));
+    set('connDevAssistantVersion', d.assistant_version);
+    set('connDevActivation', d.activation_code);
+    set('connDevBacklight', (d.key_backlight === undefined || d.key_backlight === null) ? '--' : (d.key_backlight ? '开' : '关'));
+    set('connDevWsUrl', d.ws_url);
+}
+
+function resetConnDevCard() {
+    CONN_DEV_FIELDS.forEach(function(id) {
+        var el = $(id); if (el) el.textContent = '--';
+    });
+}
+
+/* 连接页(第一页签)按钮跟随控制面板的连接按钮状态, 避免两处文案不一致 */
+function syncConnectTabBtn() {
+    var src = $('btnConnect'), dst = $('btnConnectTab');
+    if (!src || !dst) return;
+    dst.textContent = src.textContent;
+    dst.className = src.className;
+    dst.disabled = src.disabled;
 }
 
 function updateConnStatus(id, state) {
@@ -1088,8 +1468,37 @@ function updateSairLocks() {
 function startPolling() {
     stopPolling();
     S.timers.status = setInterval(refreshStatus, 5000);
+    /* 日志流只在「控制面板」页签可见时才开: 日志卡都在该页签, 不可见时拉回来也没人看 */
+    if (logsActive()) {
+        connectDeviceSSE('xwebd');
+        connectDeviceSSE('assistant');
+    }
+}
+
+/* 日志面板是否在前台可见。日志卡只存在于 classic 页签, 其他页签下所有日志流与日志轮询都应停掉
+   (设备端 handle_get_logs 每次要 malloc 32KB×4, 57MB 内存的机器上这属于纯浪费)。2026-12-13 */
+function logsActive() {
+    return S.tab === 'classic';
+}
+
+/* 随页签切换同步日志流: 进 classic 才连, 离开立刻断. 页面在后台时(visibilitychange 已停)不重连。 */
+function syncLogStreams() {
+    if (!S.wl.connected) {
+        disconnectDeviceSSE('xwebd');
+        disconnectDeviceSSE('assistant');
+        return;
+    }
+    if (!logsActive() || document.hidden) {
+        disconnectDeviceSSE('xwebd');
+        disconnectDeviceSSE('assistant');
+        return;
+    }
     connectDeviceSSE('xwebd');
     connectDeviceSSE('assistant');
+    /* 刚切进来时补一次快照, 否则要等 SSE 下一个周期(15s)才有内容 */
+    refreshLogPanel('xwebd', false);
+    refreshLogPanel('assistant', false);
+    refreshLogPanel('panel', false);
 }
 
 function stopPolling() {
@@ -1097,6 +1506,25 @@ function stopPolling() {
     disconnectDeviceSSE('xwebd');
     disconnectDeviceSSE('assistant');
 }
+
+/* 页面切到后台(或标签页被切走)就停轮询+断 SSE, 回到前台再恢复。
+   2026-12-13: 实测同时开着 3 个面板页面, 每个都在每 5 秒打 6~7 个请求,
+   设备端(57MB 内存/剩 1.6MB)要为每个请求 fork 子进程, 这是白白浪费。 */
+document.addEventListener('visibilitychange', function() {
+    if (!S.wl.connected) return;
+    if (document.hidden) {
+        stopPolling();
+        stopPanelLogPoll();
+    } else {
+        startPolling();
+        startPanelLogPoll();
+        refreshStatus();
+        if (logsActive()) {
+            refreshLogPanel('xwebd', false);
+            refreshLogPanel('assistant', false);
+        }
+    }
+});
 
 function refreshAll() {
     refreshStatus();
@@ -1276,10 +1704,15 @@ async function refreshStatus() {
         $('devUptime').textContent = formatUptime(d.uptime_s);
         $('devMem').textContent = formatMem(d.mem_free_kb, d.mem_total_kb, d.mem_cached_kb);
         $('devDisk').textContent = formatDisk(d.disk_used_kb, d.disk_total_kb);
-        refreshBatteryDetail();
+        syncConnDevCard(d); /* 连接页右侧状态卡同步 */
         S._tick = (S._tick || 0) + 1;
+        /* 2026-12-13: 电量/插件详情降到 30s。原来每次 5s 刷新都会连带 refreshPlugins(),
+           设备端每个请求 fork 一个子进程 + 读 /proc, 在只剩 1~2MB 空闲内存时太贵。 */
+        if (S._tick % 6 === 1) refreshBatteryDetail();
         if (S._tick % 6 === 0) refreshVolumeOnly(); /* 30s 拉一次音量(语音调音量后同步) */
         if (S._tick % 6 === 3) refreshBacklight();  /* 30s 错峰拉一次背光(外部修改后同步) */
+        /* 内存探针: 只在设备管理页签可见时拉, 60s 一次(探针本身就是 60s 才写一行) */
+        if (S.tab === 'device' && S._tick % 12 === 5) refreshMemProbe();
         if (d.state) {
             var stateEl = $('assistantState');
             if (stateEl) {
@@ -2695,7 +3128,7 @@ async function refreshLogPanel(source, flash) {
         var levelId = source === 'xwebd' ? 'logLevelXwebd' : 'logLevelAssistant';
         var level = $(levelId) ? $(levelId).value : '';
         var sourceNum = source === 'xwebd' ? '2' : '1';
-        var url = '/api/logs?lines=80&source=' + sourceNum;
+        var url = '/api/logs?lines=50&source=' + sourceNum;
         if (level) url += '&level=' + level;
         var r = await api(url);
         renderLogPanel(containerId, r, source);
@@ -2812,9 +3245,10 @@ function connectPanelSSE() {
 function startPanelLogPoll() {
     if (S.timers.panelLogPoll) return;
     S.timers.panelLogPoll = setInterval(function() {
+        if (!logsActive() || document.hidden) return; /* 日志面板不可见就没必要拉 */
         var autoEl = S.mode === 'wired' ? $('autoRefreshPanelWired') : $('autoRefreshPanel');
         if (autoEl && autoEl.checked) refreshLogPanel('panel', false);
-    }, 3000);
+    }, 15000); /* 2026-12-13: 3s -> 15s, 面板日志无实时需求 */
 }
 
 function stopPanelLogPoll() {
@@ -2970,6 +3404,172 @@ async function doUpload() {
         var data = await r.json();
         if (data.ok) { toast('上传成功', 'success'); refreshFiles(); }
         else toast('上传失败', 'error');
+    } catch (e) { toast('上传失败', 'error'); }
+    fileInput.value = '';
+}
+
+// ===== SD 卡文件管理(2026-12-13): 独立路径与容器, 复用 /api/files 系列接口 =====
+// 设备端 xwebd 文件根目录原为 /var/upgrade, 需放开 /mnt/card 白名单后才可用;
+// 未升级时会返回 "Invalid or unsafe path", 这里给出明确提示而不是空白.
+var SDCARD_DEFAULT_PATH = '/mnt/card';
+
+async function refreshSdcard() {
+    var container = $('sdcardContainer');
+    if (!container) return;
+    if (!S.sdPath) S.sdPath = SDCARD_DEFAULT_PATH;
+    if (!S.wl.connected) {
+        container.innerHTML = '<div class="empty-state">请先到「连接」页签连接设备</div>';
+        return;
+    }
+    var r = await api('/api/files?path=' + encodeURIComponent(S.sdPath) + '&_t=' + Date.now());
+    if (r.error) {
+        var msg = String(r.error);
+        var retryBtn = '<br><button class="btn btn-ghost btn-xs" onclick="refreshSdcardWithFlash()">重试</button>';
+        if (msg.indexOf('not installed') >= 0) {
+            container.innerHTML = '<div class="empty-state">文件管理插件（files）未安装<br>在「插件管理」中安装后可用' + retryBtn + '</div>';
+        } else if (msg.indexOf('unsafe') >= 0 || msg.indexOf('Invalid') >= 0) {
+            /* 设备已升级 xwebd 1.6.1 及以上时给出准确提示, 避免"已放开却仍报需升级"的误导 */
+            var vr = await api('/api/xwebd/version?_t=' + Date.now());
+            var ver = (vr && !vr.error && vr.version) ? String(vr.version) : '';
+            var upgraded = /^1\.(6\.[1-9]|[7-9]\.)/.test(ver);
+            container.innerHTML = '<div class="empty-state">'
+                + (upgraded
+                    ? '设备 xwebd ' + escapeHtml(ver) + ' 已支持 SD 卡，但 /mnt/card 仍被拒绝<br>请确认 files 插件已更新（插件管理中重装）'
+                    : '面板内核暂未开放 SD 卡路径<br>需升级 xwebd（放开 /mnt/card 白名单）后可用')
+                + retryBtn + '</div>';
+        } else {
+            container.innerHTML = '<div class="empty-state">读取失败：' + escapeHtml(msg) + retryBtn + '</div>';
+        }
+        return;
+    }
+    var d = r.data || r;
+    var files = d.files || [];
+
+    var parts = S.sdPath.split('/').filter(Boolean);
+    var navHtml = '<span class="file-nav-dim">/</span>';
+    var cumPath = '';
+    parts.forEach(function(p, i) {
+        cumPath += '/' + p;
+        navHtml += '<span class="file-nav-sep">/</span>';
+        if (i < parts.length - 1) navHtml += '<span class="file-nav-link" data-sd-nav="' + escapeHtml(cumPath) + '">' + escapeHtml(p) + '</span>';
+        else navHtml += '<span>' + escapeHtml(p) + '</span>';
+    });
+    var html = '<div class="file-nav">' + navHtml + '</div>';
+
+    if (!files.length) {
+        container.innerHTML = html + '<div class="empty-state">空目录</div>';
+        bindSdNav(container);
+        return;
+    }
+    html += '<table class="file-table"><thead><tr><th>名称</th><th>大小</th><th>修改时间</th><th>操作</th></tr></thead><tbody>';
+    files.forEach(function(f) {
+        var nameClass = f.is_dir ? 'file-dir-link' : (f.protected ? 'file-name-cell file-protected' : 'file-name-cell');
+        var filePath = S.sdPath.endsWith('/') ? S.sdPath + f.name : S.sdPath + '/' + f.name;
+        var nameAttr = f.is_dir ? ' data-sd-nav="' + escapeHtml(filePath) + '"' : '';
+        html += '<tr>';
+        html += '<td><span class="' + nameClass + '"' + nameAttr + ' style="cursor:pointer">' + escapeHtml(f.name) + (f.is_dir ? '/' : '') + '</span></td>';
+        html += '<td>' + (f.is_dir ? '--' : formatSize(f.size)) + '</td>';
+        html += '<td>' + formatFileTime(f.mtime) + '</td>';
+        html += '<td class="file-actions">';
+        if (!f.is_dir) html += '<button class="btn btn-ghost btn-xs" data-sd-download="' + escapeHtml(filePath) + '">下载</button>';
+        if (!f.protected) html += '<button class="btn btn-danger btn-xs" data-sd-delete="' + escapeHtml(filePath) + '">删除</button>';
+        html += '</td></tr>';
+    });
+    html += '</tbody></table>';
+    container.innerHTML = html;
+
+    bindSdNav(container);
+    container.querySelectorAll('[data-sd-download]').forEach(function(el) {
+        el.addEventListener('click', function() { downloadSdcardFile(el.getAttribute('data-sd-download')); });
+    });
+    container.querySelectorAll('[data-sd-delete]').forEach(function(el) {
+        el.addEventListener('click', function() { deleteSdcardFile(el.getAttribute('data-sd-delete')); });
+    });
+}
+
+function bindSdNav(container) {
+    container.querySelectorAll('[data-sd-nav]').forEach(function(el) {
+        el.addEventListener('click', function() { navigateSdcard(el.getAttribute('data-sd-nav')); });
+    });
+}
+
+async function refreshSdcardWithFlash() {
+    await refreshSdcard();
+    var container = $('sdcardContainer');
+    if (container) flashEl(container);
+}
+
+function navigateSdcard(path) { S.sdPath = path; refreshSdcard(); }
+
+function downloadSdcardFile(path) {
+    window.open('/api/files/download?path=' + encodeURIComponent(path), '_blank');
+}
+
+async function deleteSdcardFile(path) {
+    if (!await showConfirm('确定删除 SD 卡文件 ' + path + '？', { danger: true })) return;
+    var r = await api('/api/files/download?path=' + encodeURIComponent(path), { method: 'DELETE' });
+    if (r.ok) { toast('已删除', 'success'); refreshSdcard(); }
+    else toast('删除失败', 'error');
+}
+
+/* ---- 内存探针卡(设备管理页签) ----
+   数据来自设备 /var/upgrade/.mem_probe.log 的最后一行, 由 sair 每 60s 写入。
+   看三件事: free(系统空闲)、maxblk(最大连续块)、助手堆已用/空闲。2026-12-13 */
+var MEM_PROBE_ITEMS = [
+    { k: 'free_kb', label: '系统空闲', unit: 'KB', warn: 1200, watch: 2000 },
+    { k: 'maxblk_kb', label: '最大连续块', unit: 'KB', warn: 32, watch: 128 },
+    { k: 'sunrec_kb', label: '不可回收 slab', unit: 'KB' },
+    { k: 'cached_kb', label: '页缓存', unit: 'KB' },
+    { k: 'rss_kb', label: '助手 RSS', unit: 'KB' },
+    { k: 'heap_rss_kb', label: '助手堆驻留', unit: 'KB' },
+    { k: 'mu_kb', label: '助手堆已用', unit: 'KB' },
+    { k: 'mf_kb', label: '助手堆空闲', unit: 'KB', warn: 64, watch: 128 },
+    { k: 'procs', label: '进程数', unit: '' }
+];
+
+async function refreshMemProbe(flash) {
+    var grid = $('memProbeGrid');
+    if (!grid) return;
+    if (!S.wl.connected) {
+        grid.innerHTML = '<div class="empty-state">连接设备后显示</div>';
+        return;
+    }
+    var r = await api('/api/memory/probe');
+    if (!r || r.error || !r.m) {
+        var msg = r && r.error ? r.error : '读取失败';
+        /* 探针文件还没生成是正常的: sair 启动后要等第一个 60s 周期 */
+        grid.innerHTML = '<div class="empty-state">' + escapeHtml(msg) + '（探针每 60 秒写一行，稍后再看）</div>';
+        return;
+    }
+    var html = '';
+    MEM_PROBE_ITEMS.forEach(function(it) {
+        var v = r.m[it.k];
+        if (v === null || v === undefined) return;
+        var cls = 'mem-probe-item';
+        if (it.warn !== undefined && v <= it.warn) cls += ' is-warn';
+        else if (it.watch !== undefined && v <= it.watch) cls += ' is-watch';
+        html += '<div class="' + cls + '"><span class="k">' + it.label + '</span>'
+              + '<span class="v">' + v + (it.unit ? ' ' + it.unit : '') + '</span></div>';
+    });
+    grid.innerHTML = html;
+    var t = $('memProbeTime');
+    if (t) t.textContent = '采样: ' + (r.time || '--') + '（共 ' + (r.samples || 0) + ' 条）';
+    if (flash) flashEl(grid);
+}
+
+function triggerSdcardUpload() { $('sdcardUploadFile').click(); }
+
+async function doSdcardUpload() {
+    var fileInput = $('sdcardUploadFile');
+    if (!fileInput.files.length) return;
+    toast('上传中...', 'info');
+    var fd = new FormData();
+    for (var i = 0; i < fileInput.files.length; i++) fd.append('file', fileInput.files[i]);
+    try {
+        var r = await fetch('/api/files/upload?path=' + encodeURIComponent(S.sdPath), { method: 'POST', body: fd });
+        var data = await r.json();
+        if (data.ok) { toast('上传成功', 'success'); refreshSdcard(); }
+        else toast('上传失败: ' + (data.error || ''), 'error');
     } catch (e) { toast('上传失败', 'error'); }
     fileInput.value = '';
 }
@@ -3180,7 +3780,11 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     applyMode();
+    applyTheme();
+    switchTab('connect');
+    initConnectionPrefs();
     updateSairLocks();
+    restoreConnection();
     renderMcpTools();
 
     /* 后台标签页暂停设备轮询(2026-08-31 性能优化):
@@ -3238,6 +3842,7 @@ document.addEventListener('DOMContentLoaded', function() {
     connectPanelSSE();
     refreshLogPanel('panel', false);
     window.addEventListener('resize', updateViewportHeight);
+    initStickyTabs();
 
     // 滚动 bug 修复: viewport 高度此前只在模式切换/个别数据回调时重算,
     // 无线页内容异步加载晚于量高时底部被 overflow:hidden 裁掉(滚不动),
