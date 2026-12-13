@@ -29,6 +29,12 @@
 #define PROBE_MAX_SIZE  (128 * 1024)
 #define PROBE_KEEP_SIZE (16 * 1024)
 
+/* 初始化阶段归属: 单独一个文件, 不混进周期探针日志(面板按「最后一行」解析周期行) */
+#define PHASE_PATH      "/var/upgrade/.mem_phase.log"
+#define PHASE_MAX_SIZE  (32 * 1024)
+#define PHASE_KEEP_SIZE (8 * 1024)
+#define PROBE_MAX_DEPTH 8
+
 typedef struct
 {
     int rss_kb;
@@ -40,7 +46,9 @@ typedef struct
     int arena_kb;
 } probe_self_t;
 
-static probe_self_t g_last;
+/* begin/end 支持嵌套: wakeup_init 里套 asr_engine_init, recorder_init 里套 audioproc_init */
+static probe_self_t g_stack[PROBE_MAX_DEPTH];
+static int g_depth;
 
 /* ---- /proc 解析工具 ---- */
 
@@ -198,30 +206,30 @@ static void read_self(probe_self_t *s)
 
 /* ---- 落盘 ---- */
 
-static void probe_rotate(void)
+static void rotate_file(const char *path, long max_size, long keep_size)
 {
     struct stat st;
-    if (stat(PROBE_PATH, &st) != 0 || st.st_size <= PROBE_MAX_SIZE)
+    if (stat(path, &st) != 0 || st.st_size <= max_size)
         return;
 
-    char *buf = (char *)malloc(PROBE_KEEP_SIZE + 1);
+    char *buf = (char *)malloc((size_t)keep_size + 1);
     if (!buf)
     {
-        FILE *f = fopen(PROBE_PATH, "w");
+        FILE *f = fopen(path, "w");
         if (f)
             fclose(f);
         return;
     }
 
-    FILE *f = fopen(PROBE_PATH, "rb");
+    FILE *f = fopen(path, "rb");
     size_t got = 0;
     if (f)
     {
-        long off = (long)(st.st_size - PROBE_KEEP_SIZE);
+        long off = (long)(st.st_size - keep_size);
         if (off < 0)
             off = 0;
         fseek(f, off, SEEK_SET);
-        got = fread(buf, 1, PROBE_KEEP_SIZE, f);
+        got = fread(buf, 1, (size_t)keep_size, f);
         fclose(f);
     }
     buf[got] = '\0';
@@ -230,7 +238,7 @@ static void probe_rotate(void)
     char *nl = strchr(buf, '\n');
     const char *keep = nl ? nl + 1 : buf;
 
-    f = fopen(PROBE_PATH, "w");
+    f = fopen(path, "w");
     if (f)
     {
         fputs(keep, f);
@@ -239,7 +247,7 @@ static void probe_rotate(void)
     free(buf);
 }
 
-static void probe_append(const char *payload)
+static void append_stamped(const char *path, long max_size, long keep_size, const char *payload)
 {
     time_t now = time(NULL);
     struct tm tmv;
@@ -248,14 +256,19 @@ static void probe_append(const char *payload)
     localtime_r(&now, &tmv);
     strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &tmv);
 
-    probe_rotate();
+    rotate_file(path, max_size, keep_size);
 
-    FILE *f = fopen(PROBE_PATH, "a");
+    FILE *f = fopen(path, "a");
     if (f)
     {
         fprintf(f, "%s %s\n", stamp, payload);
         fclose(f);
     }
+}
+
+static void probe_append(const char *payload)
+{
+    append_stamped(PROBE_PATH, PROBE_MAX_SIZE, PROBE_KEEP_SIZE, payload);
 }
 
 /* ---- 对外接口 ---- */
@@ -279,7 +292,6 @@ void mem_probe_tick(void)
     }
 
     read_self(&s);
-    g_last = s;
 
     free_kb = read_meminfo_kb("MemFree");
     cached_kb = read_meminfo_kb("Cached");
@@ -299,22 +311,37 @@ void mem_probe_tick(void)
 
 void mem_probe_begin(void)
 {
-    read_self(&g_last);
+    if (g_depth >= PROBE_MAX_DEPTH)
+        return; /* 超深只忽略, 不影响其它打点 */
+    read_self(&g_stack[g_depth]);
+    g_depth++;
 }
 
 void mem_probe_end(const char *tag)
 {
-    probe_self_t now;
-    int d_rss, d_heap;
+    probe_self_t now, base;
+    char payload[192];
+    int d_rss, d_heap, d_mu;
+
+    if (g_depth <= 0)
+        return; /* 没有配对的 begin, 直接忽略 */
+    g_depth--;
+    base = g_stack[g_depth];
 
     read_self(&now);
-    d_rss = now.rss_kb - g_last.rss_kb;
-    d_heap = now.heap_rss_kb - g_last.heap_rss_kb;
+    d_rss = now.rss_kb - base.rss_kb;
+    d_heap = now.heap_rss_kb - base.heap_rss_kb;
+    d_mu = now.mu_kb - base.mu_kb;
 
-    PLOG_I("MEM", "[%s] dRSS=%+dK dHeap=%+dK rss=%dK heap=%dK mu=%dK",
-           tag ? tag : "?", d_rss, d_heap, now.rss_kb, now.heap_rss_kb, now.mu_kb);
+    PLOG_I("MEM", "[%s] dRSS=%+dK dHeap=%+dK dMU=%+dK rss=%dK heap=%dK mu=%dK mf=%dK",
+           tag ? tag : "?", d_rss, d_heap, d_mu,
+           now.rss_kb, now.heap_rss_kb, now.mu_kb, now.mf_kb);
 
-    g_last = now;
+    /* 阶段归属写独立文件(.mem_phase.log): 面板按「最后一行」解析 .mem_probe.log,
+     * 周期行混入阶段行会让面板读不到指标, 故分开存。 */
+    snprintf(payload, sizeof(payload), "PHASE %s dRSS=%+dK dHeap=%+dK dMU=%+dK mu=%dK mf=%dK",
+             tag ? tag : "?", d_rss, d_heap, d_mu, now.mu_kb, now.mf_kb);
+    append_stamped(PHASE_PATH, PHASE_MAX_SIZE, PHASE_KEEP_SIZE, payload);
 }
 
 int mem_probe_heap_rss_kb(void)

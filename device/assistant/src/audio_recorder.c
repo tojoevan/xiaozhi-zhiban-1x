@@ -8,6 +8,7 @@
 
 #include "opus.h"
 #include "audioproc.h"
+#include "mem_probe.h"
 
 /* ---- 上行链诊断 dump (Q5/Q7 联调专用, 定位后移除):
  * 触摸 /var/upgrade/.rec_dump 存在即启用; 会话(sending)期间把
@@ -165,10 +166,16 @@ static int recorder_init_common(audio_recorder_module_t *rec, protocol_handler_t
     rec->proto = proto;
     rec->disp = disp;
 
+    mem_probe_begin(); /* 阶段归属: 录音器整体初始化 */
     if (create_opus_encoder(rec) != 0)
+    {
+        mem_probe_end("audio_recorder_init(FAIL)");
         return -1;
+    }
 
+    mem_probe_begin(); /* 阶段归属: 本地 AEC(NLMS) 状态 */
     audioproc_init(16000);   /* 本地AEC(NLMS兜底层)状态就绪 */
+    mem_probe_end("audioproc_init");
 
     pthread_mutex_init(&rec->mutex, NULL);
     audio_precache_init(&rec->precache);
@@ -178,6 +185,7 @@ static int recorder_init_common(audio_recorder_module_t *rec, protocol_handler_t
     PLOG_I("REC", "初始化完成: 采样率=%d 声道=%d 码率=%d%s",
            RECORDER_SAMPLE_RATE, RECORDER_CHANNELS, RECORDER_BITRATE,
            proto ? "" : " (无proto)");
+    mem_probe_end("audio_recorder_init");
     return 0;
 }
 

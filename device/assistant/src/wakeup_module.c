@@ -15,6 +15,7 @@
 #include "reverse/sair_asr_api.h"
 #include "reverse/applib_api.h"
 #include "plog.h"
+#include "mem_probe.h"
 #include <dlfcn.h>
 #include <stdio.h>
 #include <string.h>
@@ -405,7 +406,10 @@ int wakeup_init(wakeup_module_t *mod, audio_dispatcher_t *disp,
     strncpy(asr_cfg.dcheck_config, g_dcheck_config, sizeof(asr_cfg.dcheck_config) - 1);
     asr_cfg.malls_mode = g_malls_mode;
 
+    /* 阶段归属: ASR 引擎初始化(唤醒/VAD/AEC 模型就是在这一步读进内存的) */
+    mem_probe_begin();
     mod->asr_handle = mod->f_asr_init(&asr_cfg);
+    mem_probe_end(mod->asr_handle ? "asr_engine_init" : "asr_engine_init(FAIL)");
     if (!mod->asr_handle)
     {
         PLOG_E("WAKEUP", "asr_engine_init失败");

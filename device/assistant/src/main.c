@@ -51,6 +51,7 @@
 #include "audioproc.h"
 #include "config_manager.h"
 #include "plog.h"
+#include "mem_probe.h"
 #include "wakeup_module.h"
 #include "audio_dispatcher.h"
 #include "touch_key.h"
@@ -3028,7 +3029,9 @@ int main(int argc, char *argv[])
     heap_check("post-recorder-early");
 
     /* 初始化唤醒词检测模块 */
+    mem_probe_begin();
     ret = wakeup_init(&app->wakeup, &app->audio_disp, on_wakeup_event, app);
+    mem_probe_end("wakeup_init");
     PLOG_I("INIT", "wakeup_init 返回值=%d", ret);
     heap_check("post-wakeup");
 
