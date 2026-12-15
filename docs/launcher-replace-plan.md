@@ -373,3 +373,16 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - `volume_adjust` 设置后读回 `sound_get_sys_volume()` 实际值再写 OSD/返回；`api_server` 面板 PUT 也读回实际值写 OSD + 日志 `(原生音量, 实际=xx)`，消除 OSD 与状态行不一致；
   - 面板滑块 `step=4`、± 按钮 `±4`（`Math.round((cur±4)/4)*4`，clamp 0-40），版本 style v=52 / app.js v=77。
 - **验证**：`PUT volume=28` → 配置读回 28、`/tmp/volume_osd=28 <ms>`、抓 fb 双页：可见页 OSD `VOLUME 28` 进度条 + 状态行 `VOL:28` 一致（02:06:50 截图核对）。物理键待用户按键复核（上次日志已确认 code=114 进入主循环）。
+
+---
+
+## 15. 顶部触摸键 0x39 二次触摸关闭会话（2026-12-16 02:12–02:17，实测；sair 4.2.5）
+
+- **问题**：顶部触摸键由 msg_server 发 IPC 系统消息 `type=0x39`；原逻辑无条件转成 `pending_wakeup`（type=1）。处于 Listening/Connecting/Speaking 时 `process_pending_wakeup` 直接忽略唤醒，导致**多次触摸始终停在 Listening**，无法关闭。
+- **改动**（`app_context.h` 新增 `pending_key_top_close`）：
+  - `proc_sys_msg` case `0x39`：当前状态为 Listening/Connecting/Speaking → 置 `pending_key_top_close` + 唤醒主循环（日志 `唤醒按钮 0x39: 当前 Listening, 关闭会话`）；仅 Idle 等非活跃态才走原唤醒逻辑（保留 2s 防抖）。
+  - 主循环调用 `process_pending_key(app, &pending_key_top_close, "顶部触摸键关闭", "user_top_touch")`：复用现有收束路径（Speaking 停止播放+abort+Cleaning；Connecting/Listening → Cleaning → Idle）。
+- **实测**（mq 注入与 msg_server 同格式 `0x39`，`/sair_mq` 0x48 头 + 载荷）：
+  - Idle 注入 → `触发唤醒` → Connecting → Listening；
+  - Listening 注入 → `当前 Listening, 关闭会话` → Cleaning → Idle（断开 WS、广播 0x238、清理 56ms）；
+  - 热更新 `status version=4.2.5`，未改动其他链路。

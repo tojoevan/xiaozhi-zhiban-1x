@@ -1725,6 +1725,21 @@ static void proc_sys_msg(void *msg_ptr)
         break;
     case 0x39:
     {
+        xiaozhi_state_t cur = state_machine_get_state(&g_app.sm);
+        if (cur == kStateListening || cur == kStateConnecting || cur == kStateSpeaking)
+        {
+            /* 顶部触摸键再次按下 = 关闭当前会话（toggle），不走唤醒 */
+            PLOG_I("IPC", "唤醒按钮 0x39: 当前 %s, 关闭会话",
+                   state_machine_get_state_name(cur));
+            g_app.pending_key_top_close = 1;
+            if (g_app.self_pipe[1] >= 0)
+            {
+                char c = 'C';
+                write(g_app.self_pipe[1], &c, 1);
+            }
+            kill(getpid(), SIGUSR1);
+            break;
+        }
         uint64_t now = get_time_ms();
         if (now - g_app.last_button_wakeup_ms < 2000)
         {
@@ -3196,6 +3211,7 @@ int main(int argc, char *argv[])
         process_pending_wakeup(app);
         process_pending_key(app, &app->pending_key_exit, "BACK键退出", "user_key_exit");
         process_pending_key(app, &app->pending_key_home, "HOME键", "user_key_home");
+        process_pending_key(app, &app->pending_key_top_close, "顶部触摸键关闭", "user_top_touch");
         if (app->pending_vol_up || app->pending_vol_down)
         {
             int up = app->pending_vol_up;
