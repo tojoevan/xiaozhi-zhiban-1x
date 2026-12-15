@@ -224,3 +224,31 @@ tail -20 /var/upgrade/.mem_tidy.log
 - **原版固件实测基线**缺失（无工厂镜像）。
 - **`asr_engine_init` 配置开关**未探查，是否值得逆向尚未决策。
 - 设备 load average 长期在 5~6（23:31 采集值 5.87），与 `mqtt_custom_server` 13.3% 单核占用是否相关**未做基线对比**，暂不下结论。
+
+## 13. B 方案（替换 launcher + 防复位）可行性（2026-12-15 23:20 静态分析）
+
+**结论：技术可行，且有一个比 mount rootfs 更安全的注入点；真实可省约 8–9MB（不是 13MB），代价是自研轻量 UI/或接受无屏。**
+
+### 13.1 launcher 内存实测（PSS，pid 183）
+- 总 RSS 10208K / PSS 9343K；匿名映射 7272K（4.2M+1.5M+1.5M，GL/界面缓存类）+ heap 496K + 库约 1.5M（libgui/libfft/libcommonui 等）。
+- 替换为极简程序（几百 KB）后**净省约 8–9MB**（≈56MB 的 15%）。
+
+### 13.2 复位根因与补丁点（manager 反汇编）
+- manager(15KB) 内**唯一一处 reboot**：`0x12e04 bl system("reboot")`，位于 waitpid 线程（0x12cd0 循环 `waitpid(-1,~0)`）。
+- 判定：`tst status,#127` 非 0（被信号杀死/异常）→ 打印 `exited abnormally,so reboot system` → 查全局标志（0x23728 偏移处）为 0 就执行 reboot；正常退出（exit 0）不触发。
+- 最小补丁：把 `0x12e04` 的 `bl system` 改为 NOP（`e1a00000`），或把该处字符串 `reboot` 改为无害命令。喂狗线程（0x1149c：`check_soft_watchdogs`+写 `/dev/watchdog`）完全不动，无交接风险。
+
+### 13.3 注入路径（不需要改只读 rootfs）
+- `/etc/init.d/rcS` 第 45 行 `export PATH=/var/upgrade:$PATH` 在第 68 行调用 `manager` **之前**。
+- ⇒ 在 `/var/upgrade/` 放一个同名 `manager`（shell wrapper）即可在真 manager 启动前执行：可 `mount --bind /var/upgrade/launcher_new /usr/bin/launcher`（已实测 busybox mount --bind 可用）再 `exec /var/upgrade/manager_patched`。
+- 推论：只要开机即换成自己的 launcher，**正常运行时甚至不改 manager 也能不重启**（stub 常驻不退出）；manager 补丁的作用是"stub 崩溃/被 kill 时不让整机复位"。
+
+### 13.4 替换 launcher 需要满足
+- 现有库存 `device/assistant/include/reverse/applib_api.h`（applib_init/register_app/get_msg/dispatch_msg/start_service 等已逆向），可直接写最小 app：注册为 `launcher` → `applib_init` + 消息循环（get_msg/dispatch_msg）常驻。
+- 界面需自绘（fb0 800×480 RGB565 + /dev/input 触摸）或直接放弃屏幕只做"注册+保活"（保留语音/电台/面板，不动其他组件）。
+- 会丢失的原版功能：开机/关机画面、音量条、设备端 WiFi 设置、屏显对话反馈、部分系统弹窗——需接受再由面板/xwebd 接管。
+
+### 13.5 风险与回滚
+- 最大风险：wrapper 或补丁后的 manager 启动失败 → 没人喂狗 50s 看门狗复位循环。缓解：wrapper 内做"存活标记 + 连续 3 次短命启动即回退到 /usr/bin/manager 并撤下注入"（复用 boot_watchdog.sh 思路）；原始 `/usr/bin/manager` 与 `/usr/bin/launcher` 保留不动。
+- 次要风险：stub 未按 applib 协议应答同步消息/未注册成功 → manager 日志报错或重复拉起；需实测确认。
+- 建议分两步：B1 先只做 manager wrapper+补丁、kill launcher 实测（验证不重启+free 增加约 8–9MB，屏幕可能静止）；确认后再做 B2 自研轻量 UI。
