@@ -227,3 +227,19 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - 已隔离计数文件（`.b_boot_*`）；仍建议观察两次正常启动后 `.b_boot_crash_count` 是否归零。
 - 自研 launcher 需遵守 applib 协议（注册、消息循环、同步消息应答、软看门狗），具体消息集需在 S1 实测补全。
 - 本文档基于 2026-12-15 静态分析 + 实测数据（launcher PSS 9343K、manager 唯一 reboot 0x12e04、rcS PATH 顺序、bind 可用）。
+
+---
+
+## 7. S1 实施记录（2026-12-15 23:42–23:43，已实测成功）
+
+- 新增 `device/launcher-stub/`：`launcher_stub.c`（applib 注册 + 常驻，暂不绘屏）与 `build.sh`；链接需真实 `libapplib.so/libapconfig.so/libconfigpart.so`（缺 apconfig 时运行会报 `can't resolve symbol 'get_config'` 退出）。
+- stub 行为：`applib_register_app("launcher")` → `applib_init(argc,argv)`（返回 1）→ 循环 `get_msg/dispatch_msg`；日志 `/var/upgrade/launcher_stub.log`；PID 进程名 `launcher`（由 bind 到 `/usr/bin/launcher` 后 argv[0]=launcher 决定）。
+- wrapper 已启用 S1：`mount --bind /var/upgrade/launcher_new /usr/bin/launcher`，日志记录 `S1 bind launcher OK`。
+- 计数逻辑改进：同时检查自有 `.b_boot_alive`（120s 后台 `touch`）与 `boot_watchdog.sh` 的 `.boot_alive_marker` 任一存在即视为上次正常；阈值仍 2。
+- **23:42:45 重启实测**：
+  - `manager_wrapper.log`：`wrapper start uptime=4.06` + `S1 bind launcher OK`
+  - `launcher_stub.log`：`boot pid=190 argc=1 name=launcher argv0=launcher` → `pre applib_register_app(launcher)=0` → `applib_init=1`
+  - `ps`：manager 139、launcher 190(stub)、sair 298、xwebd 155、music_player 154 全部在线；`.b_boot_crash_count=0`
+  - stub 内存：**RSS 416K / PSS 133K**（原 launcher RSS 10.2M / PSS 9.34M）；free 从 ~1.1M → **8.2M**（used 56.6M → 47.4M，约省 9MB）
+  - 无 launcher 相关异常日志；屏幕目前停在启动画面（未绘屏）。
+- 下一步 S2：上传 `manager_patched`（NOP 0x12e04）并启用 wrapper 的 S2 exec/bind，验证 kill stub 不触发整机重启。
