@@ -116,7 +116,7 @@
 | `AEC_..._v0.9.4.bin` | 2.3 KB | AEC 配置 |
 | 目录合计 | 2.6 MB | — |
 
-按实际加载（wakeup 920 + vad 551 + vad_bnn 170 + UDA 76）≈ **1.7MB 模型常驻**，其余 **≈4.2MB 是引擎运行时**：多通道环形缓冲、FFT/波束成形状态、特征队列、C++ 对象与线程栈。
+**实测配置只加载 vad_bnn（`DUILITE_VAD_RES=vad_bnn.bin`），不是 vad_aihome/vad 两款都装**：模型文件合计 wakeup 920K + vad_bnn 170K + UDA 76K + AEC 2.3K ≈ **1.17MB**；其余 **≈4.7MB 是引擎运行时**（多通道环形缓冲、FFT/波束成形状态、特征队列、C++ 对象与线程栈）。2026-12-15 拉取 `def_config.bin` 与 `libduilite_fespl.so` 核对。
 
 ## 6. 原版固件是不是也一样？（三条证据 + 一处空白）
 
@@ -190,7 +190,7 @@
 ## 10. 还能压的边界
 
 1. **sair 自身**：只剩 ~25KB 自有分配，继续压没有意义。
-2. **那 5.9MB**：唯一路径是逆向 `asr_engine_init` 的配置结构体（`asr_cfg` 内有 `malls_mode`、`aec_res_path`、`uda_res_path` 等字段），找"唤醒与 ASR 模型不共存"或"init 后释放某类模型"的开关。**风险中等，收益未知**，需先确认 SDK 版本支持。
+2. **那 5.9MB（已更正）**：反汇编 `libsair_asr.so`(19KB 包装层) 发现 `asr_engine_init(asr_config_t*)` **完全忽略传入结构体**，自己用 `get_config()` 读 `def_config.bin`（`DUILITE_*_RES`、`MAJOR_CONFIG`、`DCHECK_CONFIG` 为 16 位标志串、`MAIN_WAKE_WORD/THRESH`、`LOCAL_COMMAND_*`、`malls_mode`）。所以改 sair 源码里 `asr_cfg` 无效；而模型文件仅 ≈1.17MB（且 wakeup 必需），**≈4.7MB 是 `libduilite_fespl.so` 内部堆**（闭源引擎运行时，配置项多为功能开关而非内存开关）。结论：A 方向收益从"最多 5.9MB"下调为"最多 ~1MB 且需动闭源引擎/配置，性价比低"。
 3. **内核 slab**：`SUnreclaim 7076KB` 是大头，但来自厂商内核模块与网络栈，用户态改不动。
 4. **碎片**：只能靠 `mem_tidy` 周期性整合，无法根治（无法给内核加 CMA/预留区）。
 
