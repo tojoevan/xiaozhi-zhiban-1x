@@ -385,6 +385,62 @@ static int handle_msg(unsigned char *buf, int n)
     return 0;
 }
 
+/* ---- volume OSD ---- */
+static int g_osd_vol = -1;
+static int g_osd_active = 0;
+static uint64_t g_osd_until_ms = 0;
+static uint64_t g_vol_last_ts = 0;
+
+static uint64_t mono_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000u + ts.tv_nsec / 1000000u;
+}
+
+/* 读取 sair 写入的 /tmp/volume_osd，返回 1 表示需要重绘（新值或显示态切换） */
+static int vol_osd_poll(void)
+{
+    int changed = 0;
+    int fd = open("/tmp/volume_osd", O_RDONLY);
+    if (fd >= 0) {
+        char b[64] = {0};
+        int n = read(fd, b, sizeof(b) - 1);
+        close(fd);
+        int vol = 0;
+        unsigned long long ts = 0;
+        if (n > 0 && sscanf(b, "%d %llu", &vol, &ts) == 2 &&
+            ts != (unsigned long long)g_vol_last_ts) {
+            g_vol_last_ts = (uint64_t)ts;
+            g_osd_vol = vol;
+            g_osd_until_ms = (uint64_t)ts + 2000;
+            changed = 1;
+        }
+    }
+    int act = (g_osd_vol >= 0 && mono_ms() < g_osd_until_ms);
+    if (act != g_osd_active) {
+        g_osd_active = act;
+        changed = 1;
+    }
+    return changed;
+}
+
+static void status_volume(char *out, int n)
+{
+    char buf[2048];
+    int fd = open("/tmp/sair_config.json", O_RDONLY);
+    if (fd < 0) { snprintf(out, n, "VOL:--"); return; }
+    int len = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    if (len <= 0) { snprintf(out, n, "VOL:--"); return; }
+    buf[len] = 0;
+    char *p = strstr(buf, "\"volume\":");
+    if (!p) { snprintf(out, n, "VOL:--"); return; }
+    int v = atoi(p + 9);
+    if (v < 0 || v > 40) snprintf(out, n, "VOL:--");
+    else snprintf(out, n, "VOL:%d", v);
+}
+
 static void draw_ui(void)
 {
     static int lcd_on = 0;
@@ -427,11 +483,12 @@ static void draw_ui(void)
     int dw = (int)strlen(line) * 6 * 2 - 2;
     fb_ascii((UI_W - dw) / 2, 100, 2, 0x8C71, line);
 
-    char wifi[24], bat[24], st[36];
+    char wifi[24], bat[24], vlab[16], st[36];
     status_wifi(wifi, sizeof(wifi));
     status_battery(bat, sizeof(bat));
+    status_volume(vlab, sizeof(vlab));
     status_sair(st, sizeof(st));
-    snprintf(line, sizeof(line), "%s  %s  %s", wifi, bat, st);
+    snprintf(line, sizeof(line), "%s  %s  %s  %s", wifi, bat, vlab, st);
     int sw = (int)strlen(line) * 6 * 2 - 2;
     fb_ascii((UI_W - sw) / 2, 128, 2, 0xBDF7, line);
 
@@ -453,6 +510,29 @@ static void draw_ui(void)
     int fw = (int)strlen(foot) * 6 * 2 - 2;
     fb_ascii((UI_W - fw) / 2, 446, 2, 0x4208, foot);
 
+    /* 音量 OSD（物理音量键/面板/语音调音量后显示约 2 秒） */
+    if (g_osd_active && g_osd_vol >= 0) {
+        int bx = 300, by = 152, bw = 200, bh = 132;
+        fb_rect(bx, by, bw, bh, 0x10A2);
+        fb_rect(bx, by, bw, 2, 0x5AEB);
+        fb_rect(bx, by + bh - 2, bw, 2, 0x5AEB);
+        fb_rect(bx, by, 2, bh, 0x5AEB);
+        fb_rect(bx + bw - 2, by, 2, bh, 0x5AEB);
+
+        const char *vl = "VOLUME";
+        int vlw = (int)strlen(vl) * 6 * 1 - 1;
+        fb_ascii(bx + (bw - vlw) / 2, by + 10, 1, 0x8C71, vl);
+
+        snprintf(line, sizeof(line), "%d", g_osd_vol);
+        int vw = (int)strlen(line) * 6 * 4 - 4;
+        fb_ascii(bx + (bw - vw) / 2, by + 28, 4, 0xFFFF, line);
+
+        int bar_x = bx + 24, bar_w = bw - 48, bar_y = by + 102, bar_h = 8;
+        fb_rect(bar_x, bar_y, bar_w, bar_h, 0x2945);
+        int fill_w = g_osd_vol * bar_w / 40;
+        if (fill_w > 0) fb_rect(bar_x, bar_y, fill_w, bar_h, 0x07FF);
+    }
+
     munmap(m, FB_BYTES * 2);
     g_fb = NULL;
     ioctl(fd, FB_GET_VSCREENINFO_IOCTL, vi);
@@ -472,8 +552,9 @@ static void *ui_thread(void *arg)
     (void)arg;
     time_t last_sec = 0;
     while (g_run) {
+        int vchg = vol_osd_poll();
         time_t now = time(NULL);
-        if (now != last_sec || g_sub_dirty) {
+        if (now != last_sec || g_sub_dirty || vchg) {
             last_sec = now;
             draw_ui();
         }
@@ -498,6 +579,7 @@ int main(int argc, char **argv)
 
     gb_open();
     g_sub[0] = 0;
+    vol_osd_poll();
     draw_ui();
     logmsg("ui drawn");
 
