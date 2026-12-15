@@ -295,3 +295,27 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - 实测：00:03:46 重启后 `fb_draw_ui=0`；抓 `/dev/fb0` 转 PNG 确认画面为深蓝底 + `ZHIBAN 1X` + `READY`，仅 3 种颜色；stub RSS **440K**（屏显后几乎不变）。
 - 复位守护复测：`kill -9 197` → 2 秒内 `resp`(407) 拉起新 launcher(412)，日志 `fb_draw_ui=0` + `applib_init=1`，uptime 连续（56.9s），未重启。
 - 当前视觉局限：静态文字、无时间/网络状态/对话反馈，无触摸交互；后续可演化成轻量 UI 或改为面板远程驱动。
+
+
+---
+
+## 11. 竖屏动态 UI：时钟 / 状态 / 字幕（2026-12-16 00:25–01:08，fb 实测）
+
+- **方向修正**：fb0 `virtual_size=480,1600`（双缓冲），当前屏为**竖屏 480×800 RGB565**（每帧 768000B，stride 960，rotate 0，pan 0,0）。§10 的 800×480 横屏绘制是错的，已重写。
+- **`launcher_stub.c` 新版**：
+  - 背景 `0x0841`；大时钟 `HH:MM:SS`（5×7 ASCII 点阵 scale 6，青色 `0x07FF`，y=70）；日期 `YYYY-MM-DD`（scale 2，y=132）；状态行 `WIFI:UP/DOWN BAT:xx% STATE:...`（y=176）；分隔线 y=214；`DIALOGUE` 标签；字幕区白字 `0xFFFF` y=280（无字幕显示 `WAITING FOR VOICE`）；底部 `ZHIBAN 1X`。
+  - **中文字体**：`device/launcher-stub/gb2312_16.bin`（297820B，GBF16 格式：magic `GBF16\0\0\0` + u32 count/indexOff/bitmapOff + entries(u32 cp,u32 off) + 16×16 1bpp 大端行，7445 字，16px 渲染阈值 >110）；设备 `/var/upgrade/gb2312_16.bin`。`gb_lookup` 二分查找；`fb_subtitle` 按 16px（ASCII 12px）自动换行，最多 12 行。
+  - **周期刷新**：`get_msg` 会阻塞（select/poll 循环），不能靠主循环刷时钟 → 新增 `ui_thread`（64KB 栈）每 200ms 轮询，整秒或字幕 dirty 时 `draw_ui()`；`draw_ui` 每次 open/mmap `/dev/fb0` → 绘制 → munmap → `ioctl(fd, 0xc0046625, 0)`（与 libgui `gui_lcd_update` 同一刷新方式，objdump 核对一致）→ close。共享缓冲 g_sub 以 `PTHREAD_MUTEX` 保护。
+  - **字幕消息**：sair 经 `send_async_msg("launcher")` 发 `0x233 + u32 5 + UTF-8 文本`，会话结束 `0x233+5+空串` 与 `0x231`。逆向 libapplib 定论：mq 消息 = 0x48 头 + 1032 载荷；`get_msg` 返回 **1（表收到，不是长度）**并把 mq+0x48 起的 1032B 拷入调用者 buf → 必须用固定长度 1032 解析，不能把返回值当长度（曾因 `handle_msg(buf,n=1)` 永远扫不到）。`handle_msg` 从 buf 偏移 0..0x140（步长 4）找 `0x233`/`0x231`。
+  - **STATE 解析**：`/var/upgrade/xiaozhi.log` 末尾逐块（4KB，重叠 64B，最多 64 块）向前找 `[STATE]` 行，只接受 `<ASCII 字母>:` 形式（Starting/Activating/Idle/Connecting/Listening/Speaking/Cleaning），跳过“唤醒冷却完成…”等中文噪声行，取最新有效状态显示大写。WIFI 读 `/sys/class/net/wlan0/operstate`，电量读 `/sys/class/power_supply/battery/capacity`。
+  - 日志改原生 `open(O_APPEND)+write+close`（单次 write，避免多线程 stdio）。
+- **部署踩坑（重要）**：`/usr/bin/launcher` 是开机时 wrapper `mount --bind /var/upgrade/launcher_new` 的**旧 inode**。运行中用 `cp` 覆盖会 unlink 重建 inode，bind 挂载仍指向已删除的旧 inode → 之后 resp/manager 拉起的都是旧二进制（日志里新加的行始终不出现，极易误判“代码没生效”）。正确做法：
+  1. 停 resp/launcher 后 **原地改写**：`cat launcher_new.tmp > launcher_new`（保留 inode）；
+  2. 若已失配：`umount /usr/bin/launcher && mount --bind /var/upgrade/launcher_new /usr/bin/launcher` 重新绑定；
+  3. 校验 `md5sum /usr/bin/launcher` 与 `/var/upgrade/launcher_new` 一致后再测。
+- **实测（01:01–01:08）**：
+  - 绑定修复后运行 md5 一致的 stub，`register_app=1`（干净重启后）；
+  - 注入测试（mq 直写 `0x233+5+"你好，我是智伴 今天天气不错"`）→ 日志 `subtitle update len=40`，抓 fb 转 PNG：**中文 16×16 正确渲染**、`STATE:ACTIVATING`、时钟逐秒刷新（01:04:37 → 01:08:26 对比确认 ui_thread 生效）；
+  - 重启后由 wrapper→manager→resp 全链路自动拉起新 stub，无需人工；
+  - free 内存约 8–9MB（stub 极轻），屏幕刷新仅每秒一次整帧重绘（RGB565 768KB 写内存，开销可忽略）。
+- **待确认**：物理屏幕是否已显示该竖屏 UI（fb0 内容已验证，需人眼确认面板刷新）；真实语音会话时 sair 推送的 TTS 字幕是否完整走 `0x233` 通道（注入协议已核对与 sair 源码一致）。后续可选：触摸/按键交互、面板远程刷新字幕、字体裁剪瘦身（当前 297KB）。

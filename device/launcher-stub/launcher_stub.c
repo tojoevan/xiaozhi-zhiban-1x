@@ -1,9 +1,10 @@
-/* Minimal launcher stub for B plan (register + keepalive + simple fb UI) */
+/* Minimal launcher stub for B plan: fb UI (clock/status/subtitle) + applib keepalive */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
 #include <stdint.h>
+#include <ctype.h>
 #include <unistd.h>
 #include <signal.h>
 #include <fcntl.h>
@@ -12,37 +13,56 @@
 #include <sys/stat.h>
 #include <sys/mman.h>
 #include <sys/mount.h>
+#include <sys/ioctl.h>
+#include <pthread.h>
 #include "applib_api.h"
 
 extern int applib_register_app(const char *appname);
 extern int applib_unregister_app(const char *appname);
 
-#define FB_W 800
-#define FB_H 480
+#define FB_W 480
+#define FB_H 800
+#define FB_BYTES (FB_W * FB_H * 2)
+#define FB_REFRESH_IOCTL 0xc0046625
+#define SUBTITLE_MAX 240
 
 static volatile sig_atomic_t g_run = 1;
 static void on_term(int sig) { (void)sig; g_run = 0; }
 
 static void logmsg(const char *fmt, ...)
 {
-    FILE *f = fopen("/var/upgrade/launcher_stub.log", "a");
-    if (!f) return;
+    char line[512];
     time_t t = time(NULL);
     struct tm tmv;
     localtime_r(&t, &tmv);
-    fprintf(f, "[%02d:%02d:%02d] ", tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
+    int n = snprintf(line, sizeof(line), "[%02d:%02d:%02d] ",
+                     tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
     va_list ap;
     va_start(ap, fmt);
-    vfprintf(f, fmt, ap);
+    int m = vsnprintf(line + n, sizeof(line) - n - 2, fmt, ap);
     va_end(ap);
-    fputc('\n', f);
-    fclose(f);
+    if (m < 0) m = 0;
+    n += m;
+    if (n > (int)sizeof(line) - 2) n = (int)sizeof(line) - 2;
+    line[n++] = '\n';
+    int fd = open("/var/upgrade/launcher_stub.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd < 0) return;
+    write(fd, line, n);
+    close(fd);
 }
 
+/* ---- 5x7 ASCII font (clock/status/ascii subtitle) ---- */
 struct glyph { char c; uint8_t rows[7]; };
 static const struct glyph g_font[] = {
     {' ', {0, 0, 0, 0, 0, 0, 0}},
+    {'!', {0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04}},
+    {'%', {0x19, 0x1A, 0x02, 0x04, 0x08, 0x0B, 0x13}},
     {'-', {0, 0, 0, 0x1F, 0, 0, 0}},
+    {'.', {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C}},
+    {'/', {0x01, 0x01, 0x02, 0x04, 0x08, 0x10, 0x10}},
+    {':', {0x00, 0x04, 0x04, 0x00, 0x04, 0x04, 0x00}},
+    {'?', {0x0E, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04}},
+    {'_', {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F}},
     {'0', {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}},
     {'1', {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E}},
     {'2', {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}},
@@ -55,17 +75,90 @@ static const struct glyph g_font[] = {
     {'9', {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C}},
     {'A', {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}},
     {'B', {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E}},
+    {'C', {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E}},
     {'D', {0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C}},
     {'E', {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F}},
+    {'F', {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10}},
+    {'G', {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0E}},
     {'H', {0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}},
     {'I', {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E}},
+    {'J', {0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C}},
+    {'K', {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11}},
+    {'L', {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F}},
+    {'M', {0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11}},
     {'N', {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11}},
+    {'O', {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}},
+    {'P', {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10}},
+    {'Q', {0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D}},
     {'R', {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11}},
+    {'S', {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E}},
+    {'T', {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04}},
+    {'U', {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}},
+    {'V', {0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04}},
+    {'W', {0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11}},
     {'X', {0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11}},
     {'Y', {0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04}},
     {'Z', {0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F}},
 };
 
+/* ---- GB2312 16x16 bitmap font (gb2312_16.bin) ---- */
+static uint8_t *g_gb = NULL;
+static size_t g_gb_size = 0;
+static uint32_t g_gb_count = 0, g_gb_index = 0, g_gb_bitmap = 0;
+
+static void gb_open(void)
+{
+    int fd = open("/var/upgrade/gb2312_16.bin", O_RDONLY);
+    if (fd < 0) {
+        logmsg("gb font open failed errno=%d", errno);
+        return;
+    }
+    struct stat st;
+    if (fstat(fd, &st) != 0 || st.st_size < 20) {
+        close(fd);
+        return;
+    }
+    void *m = mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (m == MAP_FAILED) {
+        logmsg("gb font mmap failed errno=%d", errno);
+        return;
+    }
+    uint8_t *p = (uint8_t *)m;
+    if (memcmp(p, "GBF16", 5) != 0) {
+        munmap(m, st.st_size);
+        return;
+    }
+    g_gb = p;
+    g_gb_size = st.st_size;
+    memcpy(&g_gb_count, p + 8, 4);
+    memcpy(&g_gb_index, p + 12, 4);
+    memcpy(&g_gb_bitmap, p + 16, 4);
+    logmsg("gb font loaded chars=%u size=%u", g_gb_count, (unsigned)g_gb_size);
+}
+
+static const uint8_t *gb_lookup(uint32_t cp)
+{
+    if (!g_gb || cp < 0x80) return NULL;
+    uint32_t lo = 0, hi = g_gb_count;
+    while (lo < hi) {
+        uint32_t mid = (lo + hi) / 2;
+        uint8_t *e = g_gb + g_gb_index + mid * 8;
+        uint32_t u;
+        memcpy(&u, e, 4);
+        if (u == cp) {
+            uint32_t off;
+            memcpy(&off, e + 4, 4);
+            if (g_gb_bitmap + off + 32 > g_gb_size) return NULL;
+            return g_gb + g_gb_bitmap + off;
+        }
+        if (u < cp) lo = mid + 1;
+        else hi = mid;
+    }
+    return NULL;
+}
+
+/* ---- framebuffer drawing ---- */
 static uint16_t *g_fb = NULL;
 
 static void fb_fill(uint16_t color)
@@ -74,7 +167,20 @@ static void fb_fill(uint16_t color)
     for (int i = 0; i < FB_W * FB_H; i++) g_fb[i] = color;
 }
 
-static void fb_text(int x, int y, int scale, uint16_t color, const char *s)
+static void fb_px(int x, int y, uint16_t color)
+{
+    if (x < 0 || x >= FB_W || y < 0 || y >= FB_H) return;
+    g_fb[y * FB_W + x] = color;
+}
+
+static void fb_rect(int x, int y, int w, int h, uint16_t color)
+{
+    for (int yy = y; yy < y + h; yy++)
+        for (int xx = x; xx < x + w; xx++)
+            fb_px(xx, yy, color);
+}
+
+static void fb_ascii(int x, int y, int scale, uint16_t color, const char *s)
 {
     if (!g_fb) return;
     for (; *s; s++) {
@@ -90,13 +196,9 @@ static void fb_text(int x, int y, int scale, uint16_t color, const char *s)
                 for (int col = 0; col < 5; col++) {
                     if (bits & (1 << (4 - col))) {
                         int px = x + col * scale, py = y + row * scale;
-                        for (int dy = 0; dy < scale; dy++) {
-                            if (py + dy < 0 || py + dy >= FB_H) continue;
-                            for (int dx = 0; dx < scale; dx++) {
-                                if (px + dx >= 0 && px + dx < FB_W)
-                                    g_fb[(py + dy) * FB_W + px + dx] = color;
-                            }
-                        }
+                        for (int dy = 0; dy < scale; dy++)
+                            for (int dx = 0; dx < scale; dx++)
+                                fb_px(px + dx, py + dy, color);
                     }
                 }
             }
@@ -105,35 +207,246 @@ static void fb_text(int x, int y, int scale, uint16_t color, const char *s)
     }
 }
 
-static int fb_draw_ui(void)
+static uint32_t utf8_next(const unsigned char **pp)
+{
+    const unsigned char *p = *pp;
+    uint32_t cp;
+    if (p[0] < 0x80) { cp = p[0]; *pp = p + 1; return cp; }
+    if ((p[0] & 0xE0) == 0xC0 && (p[1] & 0xC0) == 0x80) {
+        cp = ((p[0] & 0x1F) << 6) | (p[1] & 0x3F); *pp = p + 2; return cp;
+    }
+    if ((p[0] & 0xF0) == 0xE0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) {
+        cp = ((p[0] & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F); *pp = p + 3; return cp;
+    }
+    *pp = p + 1;
+    return '?';
+}
+
+static void fb_glyph16(int x, int y, uint16_t color, const uint8_t *b)
+{
+    for (int row = 0; row < 16; row++) {
+        uint16_t bits = ((uint16_t)b[row * 2] << 8) | b[row * 2 + 1];
+        for (int col = 0; col < 16; col++)
+            if (bits & (1 << (15 - col)))
+                fb_px(x + col, y + row, color);
+    }
+}
+
+static int fb_subtitle(int x0, int y0, int max_w, int max_lines, uint16_t color, const char *s)
+{
+    if (!g_fb || !s || !s[0]) return 0;
+    int x = x0, y = y0, line = 1;
+    const unsigned char *p = (const unsigned char *)s;
+    while (*p) {
+        uint32_t cp = utf8_next(&p);
+        if (cp == '\n') {
+            if (line >= max_lines) break;
+            line++; x = x0; y += 24; continue;
+        }
+        int w = (cp < 0x80) ? 12 : 16;
+        if (x + w > x0 + max_w) {
+            if (line >= max_lines) break;
+            line++; x = x0; y += 24;
+        }
+        if (cp < 0x80) {
+            char tmp[2] = {(char)cp, 0};
+            fb_ascii(x, y + 2, 2, color, tmp);
+        } else {
+            const uint8_t *g = gb_lookup(cp);
+            if (g) fb_glyph16(x, y, color, g);
+            else {
+                char tmp[2] = {'?', 0};
+                fb_ascii(x, y + 2, 2, color, tmp);
+            }
+        }
+        x += w;
+    }
+    return line;
+}
+
+/* ---- system status helpers ---- */
+static int read_trim(const char *path, char *out, int n)
+{
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return -1;
+    int r = read(fd, out, n - 1);
+    close(fd);
+    if (r <= 0) return -1;
+    out[r] = 0;
+    while (r > 0 && (out[r-1] == '\n' || out[r-1] == '\r' || out[r-1] == ' ')) out[--r] = 0;
+    return r;
+}
+
+static void status_wifi(char *out, int n)
+{
+    char b[32];
+    if (read_trim("/sys/class/net/wlan0/operstate", b, sizeof(b)) > 0 && strcmp(b, "up") == 0)
+        snprintf(out, n, "WIFI:UP");
+    else
+        snprintf(out, n, "WIFI:DOWN");
+}
+
+static void status_battery(char *out, int n)
+{
+    char b[32];
+    if (read_trim("/sys/class/power_supply/battery/capacity", b, sizeof(b)) > 0)
+        snprintf(out, n, "BAT:%s%%", b);
+    else
+        snprintf(out, n, "BAT:--");
+}
+
+static void status_sair(char *out, int n)
+{
+    int fd = open("/var/upgrade/xiaozhi.log", O_RDONLY);
+    out[0] = 0;
+    if (fd < 0) { snprintf(out, n, "STATE:-"); return; }
+    off_t end = lseek(fd, 0, SEEK_END);
+    static char buf[4096];
+    char st[24]; st[0] = 0;
+    off_t pos = end;
+    for (int iter = 0; iter < 64 && pos > 0 && !st[0]; iter++) {
+        off_t start = pos > (off_t)sizeof(buf) - 1 ? pos - ((off_t)sizeof(buf) - 1) : 0;
+        lseek(fd, start, SEEK_SET);
+        int len = read(fd, buf, (size_t)(pos - start));
+        if (len <= 0) break;
+        buf[len] = 0;
+        char *q = buf;
+        while ((q = strstr(q, "[STATE]")) != NULL) {
+            char *s = q + 7;
+            q += 7;
+            while (*s == ' ' || *s == ']') s++;
+            char cand[24]; int k = 0, ascii = 1;
+            while (*s && *s != ':' && *s != '\r' && *s != '\n' && k < (int)sizeof(cand) - 1) {
+                unsigned char c = (unsigned char)*s++;
+                if (c < 32 || c >= 127 || !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))) { ascii = 0; break; }
+                cand[k++] = (char)toupper(c);
+            }
+            if (!ascii || k == 0 || *s != ':') continue;
+            cand[k] = 0;
+            strcpy(st, cand);
+        }
+        if (start == 0) break;
+        pos = start + 64; /* 重叠 64 字节，防行被块边界截断 */
+    }
+    close(fd);
+    if (!st[0]) snprintf(out, n, "STATE:-");
+    else snprintf(out, n, "STATE:%s", st);
+}
+
+/* ---- subtitle buffer ---- */
+static char g_sub[SUBTITLE_MAX + 1];
+static volatile int g_sub_dirty = 0;
+static pthread_mutex_t g_sub_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int handle_msg(unsigned char *buf, int n)
+{
+    if (n <= 0) return 0;
+    if (n > 2048) n = 2048;
+    for (int off = 0; off + 9 <= n && off <= 0x140; off += 4) {
+        int magic;
+        memcpy(&magic, buf + off, 4);
+        if (magic == 0x233) {
+            int sub;
+            memcpy(&sub, buf + off + 4, 4);
+            if (sub == 5) {
+                char *txt = (char *)(buf + off + 8);
+                int max = n - (off + 8);
+                if (max > SUBTITLE_MAX) max = SUBTITLE_MAX;
+                int l = 0;
+                while (l < max && txt[l]) l++;
+                pthread_mutex_lock(&g_sub_lock);
+                memcpy(g_sub, txt, l);
+                g_sub[l] = 0;
+                g_sub_dirty = 1;
+                pthread_mutex_unlock(&g_sub_lock);
+                logmsg("subtitle update len=%d text=%.80s", l, txt);
+                return 1;
+            }
+        } else if (magic == 0x231) {
+            pthread_mutex_lock(&g_sub_lock);
+            g_sub[0] = 0;
+            g_sub_dirty = 1;
+            pthread_mutex_unlock(&g_sub_lock);
+            logmsg("subtitle cleared (session end)");
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void draw_ui(void)
 {
     int fd = open("/dev/fb0", O_RDWR);
-    if (fd < 0) {
-        logmsg("fb open failed errno=%d", errno);
-        return -1;
-    }
-    void *m = mmap(NULL, FB_W * FB_H * 2, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    if (m == MAP_FAILED) {
-        logmsg("fb mmap failed errno=%d", errno);
-        close(fd);
-        return -1;
-    }
+    if (fd < 0) return;
+    void *m = mmap(NULL, FB_BYTES, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (m == MAP_FAILED) { close(fd); return; }
     g_fb = (uint16_t *)m;
 
-    /* dark navy bg, cyan title, gray subtitle */
+    char sub[SUBTITLE_MAX + 1];
+    pthread_mutex_lock(&g_sub_lock);
+    memcpy(sub, g_sub, SUBTITLE_MAX + 1);
+    g_sub_dirty = 0;
+    pthread_mutex_unlock(&g_sub_lock);
+
     fb_fill(0x0841);
-    const char *title = "ZHIBAN 1X";
-    int ts = 6;
-    int tw = (int)strlen(title) * 6 * ts - ts;
-    fb_text((FB_W - tw) / 2, 180, ts, 0x07FF, title);
-    const char *sub = "READY";
-    int ss = 2;
-    int sw = (int)strlen(sub) * 6 * ss - ss;
-    fb_text((FB_W - sw) / 2, 290, ss, 0x8C71, sub);
-    munmap(m, FB_W * FB_H * 2);
+
+    time_t now = time(NULL);
+    struct tm tmv;
+    localtime_r(&now, &tmv);
+    char line[128];
+    snprintf(line, sizeof(line), "%02d:%02d:%02d", tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
+    int tw = (int)strlen(line) * 6 * 6 - 6;
+    fb_ascii((FB_W - tw) / 2, 70, 6, 0x07FF, line);
+
+    snprintf(line, sizeof(line), "%04d-%02d-%02d", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday);
+    int dw = (int)strlen(line) * 6 * 2 - 2;
+    fb_ascii((FB_W - dw) / 2, 132, 2, 0x8C71, line);
+
+    char wifi[24], bat[24], st[36];
+    status_wifi(wifi, sizeof(wifi));
+    status_battery(bat, sizeof(bat));
+    status_sair(st, sizeof(st));
+    snprintf(line, sizeof(line), "%s  %s  %s", wifi, bat, st);
+    int sw = (int)strlen(line) * 6 * 2 - 2;
+    fb_ascii((FB_W - sw) / 2, 176, 2, 0xBDF7, line);
+
+    fb_rect(24, 214, FB_W - 48, 2, 0x2945);
+
+    const char *lab = "DIALOGUE";
+    int lw = (int)strlen(lab) * 6 * 1 - 1;
+    fb_ascii((FB_W - lw) / 2, 238, 1, 0x4A69, lab);
+
+    if (sub[0]) {
+        fb_subtitle(20, 280, FB_W - 40, 12, 0xFFFF, sub);
+    } else {
+        const char *empty = "WAITING FOR VOICE";
+        int ew = (int)strlen(empty) * 6 * 2 - 2;
+        fb_ascii((FB_W - ew) / 2, 360, 2, 0x4A69, empty);
+    }
+
+    const char *foot = "ZHIBAN 1X";
+    int fw = (int)strlen(foot) * 6 * 2 - 2;
+    fb_ascii((FB_W - fw) / 2, 756, 2, 0x4208, foot);
+
+    munmap(m, FB_BYTES);
     g_fb = NULL;
+    ioctl(fd, FB_REFRESH_IOCTL, 0);
     close(fd);
-    return 0;
+}
+
+static void *ui_thread(void *arg)
+{
+    (void)arg;
+    time_t last_sec = 0;
+    while (g_run) {
+        time_t now = time(NULL);
+        if (now != last_sec || g_sub_dirty) {
+            last_sec = now;
+            draw_ui();
+        }
+        usleep(200000);
+    }
+    return NULL;
 }
 
 int main(int argc, char **argv)
@@ -150,9 +463,21 @@ int main(int argc, char **argv)
     signal(SIGHUP, SIG_IGN);
     signal(SIGPIPE, SIG_IGN);
 
-    int fbret = fb_draw_ui();
-    logmsg("fb_draw_ui=%d", fbret);
+    gb_open();
+    g_sub[0] = 0;
+    draw_ui();
+    logmsg("ui drawn");
 
+    pthread_t th;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 64 * 1024);
+    int tr = pthread_create(&th, &attr, ui_thread, NULL);
+    pthread_attr_destroy(&attr);
+    logmsg("ui thread create=%d", tr);
+
+    int ur = applib_unregister_app(name);
+    logmsg("pre applib_unregister_app(%s)=%d errno=%d", name, ur, errno);
     int reg = applib_register_app(name);
     logmsg("pre applib_register_app(%s)=%d errno=%d", name, reg, errno);
 
@@ -164,13 +489,15 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    unsigned char buf[2048];
     while (g_run) {
-        char buf[1024];
         int n = get_msg(buf);
         if (n > 0) {
+            /* get_msg 返回 1=收到消息（非长度），buf 有效载荷 1032 字节 */
+            handle_msg(buf, MSG_SIZE - 0x48);
             dispatch_msg(buf);
         } else {
-            usleep(200000);
+            usleep(100000);
         }
     }
 
