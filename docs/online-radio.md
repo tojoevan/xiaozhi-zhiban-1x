@@ -1,0 +1,47 @@
+# 在线电台播放验证（智伴 1X）
+
+**结论：可行。** 原生 `music_player` 能播网络电台流（`live://http://…`），已做成 sair 内的受控入口并实测持续 106 秒无重启、内存不涨。
+
+## 流来源
+
+- Radio Garden 的 `listen/fm-99-7/WjoOU0Ht` 只是 302 入口，最终流是蜻蜓 FM：
+  `http://lhttp.qingting.fm/live/5056/64k.mp3`（南京「金陵之声」FM 99.7）
+- 格式：MP3 64kbps / 48kHz / joint stereo，HTTP chunked 长连接
+- 设备侧连通性：DNS 正常（`123.60.16.94`），**明文 HTTP 可达**；busybox 无 openssl，`wget` 不能跑 HTTPS，所以用 `http://`
+
+## 实现（sair 4.2.0，仅 device/assistant）
+
+- `platform_power.c`
+  - `platform_media_play_url(url)`：白名单只放 `live://http://` / `live://https://`（长度 <1024），复用 `mp_open → mp_set_file → mp_play`；**不创建 30 秒停滞轮询线程**（直播流无限长），handle 存 `g_stream_mp`。
+  - `platform_media_stop_stream()`：显式 `mp_stop + mp_close`，清 `g_stream_mp` 与 `g_media_playing`。
+  - 播放期 `g_media_playing=1` 与提示音共用标志 → 限时锁（use_limit）播放期间仍会拦截唤醒，避免提示音死循环同类问题。
+- `api_server.c` 新命令（`/tmp/sair_cmd.json` + `kill -USR1 $(pidof sair)`，或主循环每 2 秒轮询）：
+  - `{"cmd":"play_url","url":"live://http://lhttp.qingting.fm/live/5056/64k.mp3"}`
+  - `{"cmd":"stop_media"}`
+
+## 为什么不再用独立测试进程
+
+- 12-15 21:46 那次重启：临时 `mp_test4` 独立进程调 `applib_register_app` + `applib_init` + `mp_close`（内含 `stop_service("music_player")`）后，sair 优雅退出（无 crash、`boot_crash_count=0`）→ 系统重启。形态与 12-13 22:37 那次一致。
+- 本轮把同一路径放进 sair 内部（sair 已注册过 applib，复用其 `music_player` 通道）复测：**106 秒播放 + 停止，全程 uptime 连续、无重启**。
+
+## 实测数据（2026-12-15 21:55–21:59，sair pid 305）
+
+| 项 | 起播前 | 播放中 | 停止后 |
+|---|---|---|---|
+| 日志 | — | `[PW] 电台流起播` / `[IPC] 电台播放命令: url=… -> 0` | `[PW] 电台流已停止` |
+| music_player RSS | ~1.4MB（常驻） | 1.6–1.9MB（VSZ 20M→32M） | 回到 1.38MB（VSZ 20M） |
+| wlan0 rx | — | 4 秒 +53.6KB（≈107kbps，与 64k 码率吻合） | 3 秒 +0.5KB（流已断） |
+| sair `mu`（探针） | 6599K | 6603K（不涨，播放进程在外） | 6603K |
+| `maxblk` | 256K | 256K | 256K |
+| 系统消息 0x1CC | 无 | 每秒 1 条 | 停止后不再出现 |
+
+- 起播后 music_player CPU 显著上升（utime 131→274 ticks / 数十秒），确认在解码。
+- `mp_close` 后 music_player 进程仍常驻（本来就常驻），只是 VSZ/RSS 回落。
+
+## 未验证 / 待办
+
+1. **未用听觉确认出声**（触发时用户不在设备旁）；播放器与提示音同一链路，链路可信但需人听一次。
+2. 电台外放时 ASR 无 AEC，可能被电台人声触发唤醒（正常空闲态未做抑制）。
+3. 目前只能经 `/tmp/sair_cmd.json`（devsh）触发；**xwebd 与面板尚未加路由**，若要在面板点播，需在 xwebd 加 `POST /api/assistant/media/play|stop` 与面板电台列表。
+4. 流地址由蜻蜓 FM 托管、频道 5056 不可控，建议做成可配置 URL 列表，换台只改列表。
+5. 版本号：build.sh 会自动 patch+1（写入 `.version`），本轮 4.1.10 构建进位成 **4.2.0**。
