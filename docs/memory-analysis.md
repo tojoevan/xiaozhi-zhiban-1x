@@ -185,6 +185,7 @@
 | demo 插件 | 已卸载，插件 6 → 5 | 省 ≈80KB |
 | `charge_log.csv` | 已加轮转 | 最坏占用从 4MB 降到 100KB |
 | 厂商链 `launcher`/`msg_server`/`audio_service` | 合计 ≈13MB | **不动**：改任一处都可能破坏开机链与看门狗关系 |
+| `launcher` 替换实验（2026-12-15 22:36） | 实测 RSS **10.2–12.9MB**（重启后 10.2MB）；SIGTERM 后 VSZ 39.8M→16.8M、RSS→10.2MB 但进程不退出；**kill -9 后整机重启**（uptime 归零、launcher 以新 PID 重拉） | **不可直接杀**：manager 以 launcher 存活为系统前提。要拿这 10MB 必须替换 launcher 本体并满足 manager 的重启/心跳策略，属高风险大改，暂不做 |
 
 ## 10. 还能压的边界
 
