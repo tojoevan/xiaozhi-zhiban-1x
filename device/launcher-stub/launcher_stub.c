@@ -334,6 +334,11 @@ static void status_sair(char *out, int n)
             }
             if (!ascii || k == 0 || *s != ':') continue;
             cand[k] = 0;
+            /* 只接受状态机状态名，跳过 [STATE] DEBUG: 等诊断行 */
+            if (strcmp(cand, "STARTING") && strcmp(cand, "ACTIVATING") &&
+                strcmp(cand, "IDLE") && strcmp(cand, "CONNECTING") &&
+                strcmp(cand, "LISTENING") && strcmp(cand, "SPEAKING") &&
+                strcmp(cand, "CLEANING")) continue;
             strcpy(st, cand);
         }
         if (start == 0) break;

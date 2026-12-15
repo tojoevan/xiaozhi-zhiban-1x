@@ -386,3 +386,12 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - Idle 注入 → `触发唤醒` → Connecting → Listening；
   - Listening 注入 → `当前 Listening, 关闭会话` → Cleaning → Idle（断开 WS、广播 0x238、清理 56ms）；
   - 热更新 `status version=4.2.5`，未改动其他链路。
+
+---
+
+## 16. 状态行误显示 STATE:DEBUG 修复（2026-12-16 02:34–02:37）
+
+- **现象**：按一次顶部触摸键后屏幕状态行显示 `STATE:DEBUG`（连按两次回到 IDLE 正常）。
+- **原因**：`launcher_stub.c status_sair()` 取日志中最后一条 `[STATE] <词>:` 行；sair 在进入 Listening 后紧接着打印 `[STATE] DEBUG: precache排空完成, 发送了11帧`，被当成状态名。
+- **修复**：只接受状态机 7 个状态名 STARTING/ACTIVATING/IDLE/CONNECTING/LISTENING/SPEAKING/CLEANING，其余（DEBUG 等）跳过。
+- **实测**：部署后注入 0x39 → 日志 `[STATE] Listening` + `[STATE] DEBUG: precache排空完成`，抓 fb 双页预览状态行显示 `STATE:LISTENING`（不再出现 DEBUG）。
