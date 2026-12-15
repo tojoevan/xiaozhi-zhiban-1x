@@ -902,6 +902,23 @@ def _api_assistant_activate(handler, xwebd, body, query):
     return {"error": r.get("msg", r.get("error", "激活失败"))}, 500
 
 
+@_api_route("POST", "/api/assistant/media/play")
+@_requires_xwebd
+def _api_assistant_media_play(handler, xwebd, body, query):
+    url = body.get("url", "") if isinstance(body, dict) else ""
+    if not url:
+        return {"ok": False, "error": "缺少 url"}, 400
+    logger.info("电台播放: url=%s", url)
+    return xwebd.play_media(url)
+
+
+@_api_route("POST", "/api/assistant/media/stop")
+@_requires_xwebd
+def _api_assistant_media_stop(handler, xwebd, body, query):
+    logger.info("电台停止")
+    return xwebd.stop_media()
+
+
 @_api_route("POST", "/api/wakeup")
 @_requires_xwebd
 def _api_wakeup(handler, xwebd, body, query):

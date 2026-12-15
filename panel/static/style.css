@@ -1716,3 +1716,37 @@ body {
 }
 .mem-probe-item.is-warn .v { color: var(--danger); }
 .mem-probe-item.is-watch .v { color: var(--warning); }
+
+/* 在线电台卡（助手管理页） */
+.radio-now {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+.radio-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--success);
+  flex-shrink: 0;
+}
+.radio-now-text { flex: 1; font-size: 12px; color: var(--text-primary); }
+.radio-list { display: flex; flex-direction: column; gap: 4px; }
+.radio-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--bg-secondary);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.radio-item.active { background: var(--bg-card-hover); }
+.radio-name { color: var(--text-primary); font-weight: 600; }
+.radio-meta { color: var(--text-muted); flex: 1; }
+.radio-tag { color: var(--success); font-size: 11px; white-space: nowrap; }

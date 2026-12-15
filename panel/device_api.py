@@ -229,6 +229,12 @@ class XwebdAPI:
         logger.info("激活助手")
         return self._request("POST", "/api/assistant/activate")
 
+    def play_media(self, url):
+        return self._request("POST", "/api/assistant/media/play", {"url": url})
+
+    def stop_media(self):
+        return self._request("POST", "/api/assistant/media/stop")
+
     def upgrade_assistant(self, method="hot"):
         logger.info("升级助手: method=%s", method)
         return self._request("POST", "/api/assistant/upgrade", {"method": method})

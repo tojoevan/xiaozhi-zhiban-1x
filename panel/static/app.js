@@ -17,8 +17,14 @@ var S = {
     svcData: null,
     lightsCtrl: null,
     batteryDetail: null,
-    hostHistory: null  /* 连接地址历史: 服务端本地文件为准, 此为主线程缓存 */
+    hostHistory: null,  /* 连接地址历史: 服务端本地文件为准, 此为主线程缓存 */
+    radio: { current: null, busy: false }  /* 电台点播: current=RADIO_STATIONS[].id */
 };
+
+/* 在线电台列表（sair play_url 受控入口, 仅 http:// 流; 换台只改这里） */
+var RADIO_STATIONS = [
+    { id: 'jinling', name: '金陵之声 FM99.7', region: '南京', rate: '64kbps', url: 'http://lhttp.qingting.fm/live/5056/64k.mp3' }
+];
 
 /* 设备助手固件内置 MCP 工具（与 sair mcp_handler.c 同步维护，只读参考） */
 var MCP_TOOLS = [
@@ -1352,9 +1358,15 @@ function resetWirelessUI() {
     S.mcpEditingIdx = -1;
     renderMcpTools();
     updateSairLocks();
+    S.radio.current = null;
+    if ($('radioConnStatus')) updateConnStatus('radioConnStatus', false);
+    renderRadio();
 }
 
 function resetWiredUI() {
+    S.radio.current = null;
+    if ($('radioConnStatus')) updateConnStatus('radioConnStatus', false);
+    renderRadio();
     ['adbDeviceList', 'adbDeviceListConnect'].forEach(function(id) {
         var el = $(id); if (el) el.innerHTML = '<div class="empty-state">点击「扫描设备」检测通过USB连接的设备</div>';
     });
@@ -1762,6 +1774,10 @@ async function refreshAssistantStatus() {
     else if (d.installed) updateConnStatus('assistantConnStatus', false);
     else if (d.native_running) updateConnStatus('assistantConnStatus', false);
     else updateConnStatus('assistantConnStatus', 'not_installed');
+    if ($('radioConnStatus')) {
+        updateConnStatus('radioConnStatus', d.running ? true : (d.installed || d.native_running ? false : 'not_installed'));
+    }
+    renderRadio();
     if (wasConnected !== S.wl.sair) {
         updateSairLocks();
         if (S.wl.sair) refreshConfig();
@@ -2446,6 +2462,81 @@ async function doAbort() {
     var r = await api('/api/abort', { method: 'POST' });
     if (r.ok) toast('已中止对话', 'success');
     else toast('中止失败', 'error');
+}
+
+// ==================== 在线电台（助手管理页） ====================
+
+function _radioStation(id) {
+    for (var i = 0; i < RADIO_STATIONS.length; i++) {
+        if (RADIO_STATIONS[i].id === id) return RADIO_STATIONS[i];
+    }
+    return null;
+}
+
+function renderRadio() {
+    var box = $('radioList');
+    if (!box) return;
+    var cur = S.radio.current;
+    var locked = !S.wl.sair || S.radio.busy;
+    var html = '';
+    for (var i = 0; i < RADIO_STATIONS.length; i++) {
+        var s = RADIO_STATIONS[i];
+        var active = cur === s.id;
+        html += '<div class="radio-item' + (active ? ' active' : '') + '">'
+            + '<span class="radio-name">' + escapeHtml(s.name) + '</span>'
+            + '<span class="radio-meta">' + escapeHtml(s.region || '') + (s.rate ? ' · ' + escapeHtml(s.rate) : '') + '</span>'
+            + (active ? '<span class="radio-tag">播放中</span>' : '')
+            + '<button class="btn ' + (active ? 'btn-ghost' : 'btn-accent') + ' btn-sm" onclick="doRadioPlay(\'' + s.id + '\')"' + (locked ? ' disabled' : '') + '>' + (active ? '重播' : '播放') + '</button>'
+            + '</div>';
+    }
+    if (!html) html = '<div class="empty-state">暂无电台</div>';
+    box.innerHTML = html;
+    var bar = $('radioNow');
+    if (bar) {
+        var st = cur ? _radioStation(cur) : null;
+        if (st) {
+            $('radioNowText').textContent = '正在播放：' + st.name;
+            bar.style.display = 'flex';
+        } else {
+            bar.style.display = 'none';
+        }
+    }
+}
+
+async function doRadioPlay(id) {
+    var st = _radioStation(id);
+    if (!st || S.radio.busy) return;
+    if (!S.wl.sair) { toast('语音助手未运行', 'error'); return; }
+    S.radio.busy = true;
+    renderRadio();
+    var r = await api('/api/assistant/media/play', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: st.url })
+    });
+    S.radio.busy = false;
+    if (r && r.ok) {
+        S.radio.current = id;
+        toast('开始播放：' + st.name, 'success');
+    } else {
+        toast('播放失败: ' + ((r && (r.error || r.message)) || '未知错误'), 'error');
+    }
+    renderRadio();
+}
+
+async function doRadioStop() {
+    if (S.radio.busy) return;
+    S.radio.busy = true;
+    renderRadio();
+    var r = await api('/api/assistant/media/stop', { method: 'POST' });
+    S.radio.busy = false;
+    if (r && r.ok) {
+        S.radio.current = null;
+        toast('已停止播放', 'success');
+    } else {
+        toast('停止失败: ' + ((r && (r.error || r.message)) || '未知错误'), 'error');
+    }
+    renderRadio();
 }
 
 async function doActivate() {
@@ -3786,6 +3877,7 @@ document.addEventListener('DOMContentLoaded', function() {
     updateSairLocks();
     restoreConnection();
     renderMcpTools();
+    renderRadio();
 
     /* 后台标签页暂停设备轮询(2026-08-31 性能优化):
      * EventSource 挂后台不会断, 每条SSE流驱动 panel server 每5s全量拉设备
