@@ -20,11 +20,19 @@
 extern int applib_register_app(const char *appname);
 extern int applib_unregister_app(const char *appname);
 
-#define FB_W 480
-#define FB_H 800
-#define FB_BYTES (FB_W * FB_H * 2)
+/* 物理 fb0 为 480x800 竖屏双缓冲；配置 GUI_ROTATE=90，UI 按 800x480 横屏逻辑坐标绘制 */
+#define UI_W 800
+#define UI_H 480
+#define FB_PHYS_W 480
+#define FB_PHYS_H 800
+#define FB_BYTES (FB_PHYS_W * FB_PHYS_H * 2)
 #define FB_REFRESH_IOCTL 0xc0046625
+#define FB_GET_VSCREENINFO_IOCTL 0x4600
+#define FB_PAN_DISPLAY_IOCTL 0x4606
+#define FB_LCD_ENABLE_IOCTL 0x4611 /* 厂商 swc_enable_lcd(1) 用的开屏 ioctl，参数 0=enable */
 #define SUBTITLE_MAX 240
+
+static int g_pan_warned = 0;
 
 static volatile sig_atomic_t g_run = 1;
 static void on_term(int sig) { (void)sig; g_run = 0; }
@@ -164,13 +172,16 @@ static uint16_t *g_fb = NULL;
 static void fb_fill(uint16_t color)
 {
     if (!g_fb) return;
-    for (int i = 0; i < FB_W * FB_H; i++) g_fb[i] = color;
+    for (int i = 0; i < FB_PHYS_W * FB_PHYS_H; i++) g_fb[i] = color;
 }
 
+/* 横屏逻辑坐标 (800x480) -> 物理竖屏坐标 (480x800)：按 GUI_ROTATE=90 顺时针旋转 */
 static void fb_px(int x, int y, uint16_t color)
 {
-    if (x < 0 || x >= FB_W || y < 0 || y >= FB_H) return;
-    g_fb[y * FB_W + x] = color;
+    if (x < 0 || x >= UI_W || y < 0 || y >= UI_H) return;
+    int px = FB_PHYS_W - 1 - y;
+    int py = x;
+    g_fb[py * FB_PHYS_W + px] = color;
 }
 
 static void fb_rect(int x, int y, int w, int h, uint16_t color)
@@ -378,6 +389,7 @@ static void draw_ui(void)
 {
     int fd = open("/dev/fb0", O_RDWR);
     if (fd < 0) return;
+    ioctl(fd, FB_LCD_ENABLE_IOCTL, 0);
     void *m = mmap(NULL, FB_BYTES, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (m == MAP_FAILED) { close(fd); return; }
     g_fb = (uint16_t *)m;
@@ -396,11 +408,11 @@ static void draw_ui(void)
     char line[128];
     snprintf(line, sizeof(line), "%02d:%02d:%02d", tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
     int tw = (int)strlen(line) * 6 * 6 - 6;
-    fb_ascii((FB_W - tw) / 2, 70, 6, 0x07FF, line);
+    fb_ascii((UI_W - tw) / 2, 36, 6, 0x07FF, line);
 
     snprintf(line, sizeof(line), "%04d-%02d-%02d", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday);
     int dw = (int)strlen(line) * 6 * 2 - 2;
-    fb_ascii((FB_W - dw) / 2, 132, 2, 0x8C71, line);
+    fb_ascii((UI_W - dw) / 2, 100, 2, 0x8C71, line);
 
     char wifi[24], bat[24], st[36];
     status_wifi(wifi, sizeof(wifi));
@@ -408,28 +420,40 @@ static void draw_ui(void)
     status_sair(st, sizeof(st));
     snprintf(line, sizeof(line), "%s  %s  %s", wifi, bat, st);
     int sw = (int)strlen(line) * 6 * 2 - 2;
-    fb_ascii((FB_W - sw) / 2, 176, 2, 0xBDF7, line);
+    fb_ascii((UI_W - sw) / 2, 128, 2, 0xBDF7, line);
 
-    fb_rect(24, 214, FB_W - 48, 2, 0x2945);
+    fb_rect(40, 164, UI_W - 80, 2, 0x2945);
 
     const char *lab = "DIALOGUE";
     int lw = (int)strlen(lab) * 6 * 1 - 1;
-    fb_ascii((FB_W - lw) / 2, 238, 1, 0x4A69, lab);
+    fb_ascii((UI_W - lw) / 2, 180, 1, 0x4A69, lab);
 
     if (sub[0]) {
-        fb_subtitle(20, 280, FB_W - 40, 12, 0xFFFF, sub);
+        fb_subtitle(40, 216, UI_W - 80, 8, 0xFFFF, sub);
     } else {
         const char *empty = "WAITING FOR VOICE";
         int ew = (int)strlen(empty) * 6 * 2 - 2;
-        fb_ascii((FB_W - ew) / 2, 360, 2, 0x4A69, empty);
+        fb_ascii((UI_W - ew) / 2, 280, 2, 0x4A69, empty);
     }
 
     const char *foot = "ZHIBAN 1X";
     int fw = (int)strlen(foot) * 6 * 2 - 2;
-    fb_ascii((FB_W - fw) / 2, 756, 2, 0x4208, foot);
+    fb_ascii((UI_W - fw) / 2, 446, 2, 0x4208, foot);
 
     munmap(m, FB_BYTES);
     g_fb = NULL;
+    /* 厂商合成器（libswcomposer）用 FBIOPAN_DISPLAY 切换双缓冲页；只调 0xc0046625 屏幕不会更新 */
+    unsigned int vi[40];
+    memset(vi, 0, sizeof(vi));
+    if (ioctl(fd, FB_GET_VSCREENINFO_IOCTL, vi) == 0) {
+        vi[4] = 0; /* xoffset */
+        vi[5] = 0; /* yoffset: 固定显示第 0 页（本 stub 绘制区） */
+        int pr = ioctl(fd, FB_PAN_DISPLAY_IOCTL, vi);
+        if (pr < 0 && !g_pan_warned) {
+            g_pan_warned = 1;
+            logmsg("FBIOPAN_DISPLAY failed errno=%d", errno);
+        }
+    }
     ioctl(fd, FB_REFRESH_IOCTL, 0);
     close(fd);
 }

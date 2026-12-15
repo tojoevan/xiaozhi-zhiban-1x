@@ -319,3 +319,18 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - 重启后由 wrapper→manager→resp 全链路自动拉起新 stub，无需人工；
   - free 内存约 8–9MB（stub 极轻），屏幕刷新仅每秒一次整帧重绘（RGB565 768KB 写内存，开销可忽略）。
 - **待确认**：物理屏幕是否已显示该竖屏 UI（fb0 内容已验证，需人眼确认面板刷新）；真实语音会话时 sair 推送的 TTS 字幕是否完整走 `0x233` 通道（注入协议已核对与 sair 源码一致）。后续可选：触摸/按键交互、面板远程刷新字幕、字体裁剪瘦身（当前 297KB）。
+
+
+---
+
+## 12. 物理屏刷新与横屏旋转修复（2026-12-16 01:09–01:32，实测）
+
+- **屏幕一直显示启动 logo 的根因**：仅写 fb0/调 `0xc0046625` 不会让硬件切页。反汇编 `libswcomposer.so` 得原厂真正刷新链：
+  - `swc_enable_lcd(1)` → `ioctl(fd, 0x4611, 0)`（0=enable，4=disable）
+  - 合成线程 blit 到 fb 双缓冲后 `ioctl(fd, 0x4606, &varinfo)`（`FBIOPAN_DISPLAY`，切换 `yoffset`）
+  - `stub` 的 `draw_ui()` 每次 open fb 后加 `ioctl(0x4611, 0)`，绘制后 `FBIOGET_VSCREENINFO(0x4600)` → 置 `xoffset/yoffset=0` → `FBIOPAN_DISPLAY(0x4606)`，再保留 `0xc0046625`。部署后物理屏切到 stub 画面。
+- **方向应为横屏**：设备 config `get_config("GUI_ROTATE")` 实测 = **90**（原厂 UI 以 800×480 逻辑画布绘制，旋转后输出到 480×800 竖屏 fb）。
+  - `launcher_stub.c` 改为逻辑坐标 `UI_W=800, UI_H=480`，物理 `FB_PHYS_W=480, FB_PHYS_H=800`；`fb_px(lx,ly)` 映射 `px = FB_PHYS_W - 1 - ly`（**注意是物理宽-1=479，不是物理高 800**，写错会行内越界绕行到下一行，画面整体偏移）、`py = lx`（逻辑画布顺时针 90° 写入竖屏；横持需逆时针转设备）。
+  - 新布局：大时钟 y=36，日期 y=100，状态行 y=128，分隔线 y=164，`DIALOGUE` y=180，字幕区 `(40,216,720,8行)`，`ZHIBAN 1X` y=446。
+- **实测**：raw fb 行/列坐标核对 + 还原逻辑 800×480 预览正确；`/usr/bin/launcher` 与 `/var/upgrade/launcher_new` md5 一致；时钟逐秒（01:31:44）。若横持方向颠倒，交换映射为 `px=ly, py=FB_PHYS_H-1-lx` 即可。
+- **待确认**：横持方向是否符合使用习惯；`applib_register_app` 在 kill -9 后残余 mqueue 时返回 0/errno=17（但 `applib_init=1`，不影响主循环，后续可清理 `/dev/mqueue/launcher_mq` 验证字幕接收）。
