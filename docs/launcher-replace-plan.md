@@ -334,3 +334,16 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - 新布局：大时钟 y=36，日期 y=100，状态行 y=128，分隔线 y=164，`DIALOGUE` y=180，字幕区 `(40,216,720,8行)`，`ZHIBAN 1X` y=446。
 - **实测**：raw fb 行/列坐标核对 + 还原逻辑 800×480 预览正确；`/usr/bin/launcher` 与 `/var/upgrade/launcher_new` md5 一致；时钟逐秒（01:31:44）。若横持方向颠倒，交换映射为 `px=ly, py=FB_PHYS_H-1-lx` 即可。
 - **待确认**：横持方向是否符合使用习惯；`applib_register_app` 在 kill -9 后残余 mqueue 时返回 0/errno=17（但 `applib_init=1`，不影响主循环，后续可清理 `/dev/mqueue/launcher_mq` 验证字幕接收）。
+
+---
+
+## 13. 消除每秒刷新的闪烁/撕裂：fb0 双缓冲翻页（2026-12-16 01:34–01:37，实测）
+
+- **用户反馈**：秒数刷新时全屏闪、左半屏/条带刷新。
+- **原因**：上一版 `draw_ui()` 每秒都在当前可见页（yoffset 恒为 0）上 `fb_fill` + 逐像素重画，绘制过程中扫描输出读到半成品 → 撕裂/闪烁；且每帧重复调 `0x4611` 开屏 ioctl。
+- **修复**（`launcher_stub.c`）：
+  - `mmap` 长度改为 `FB_BYTES*2`（fb0 virtual_size=480×1600 双缓冲，此前只映射第 0 页）；
+  - `FBIOGET_VSCREENINFO` 读当前 `yoffset` 判定显示页（`>=800` 为第 1 页），**画到不可见的另一页**（`m + next_page*FB_BYTES`）；
+  - 整帧画完 `munmap` 后再 `FBIOPAN_DISPLAY` 一次切到该页（`yoffset = next_page*800`）+ `0xc0046625`；
+  - `0x4611` 开屏 ioctl 改为仅在进程首次绘制时调用一次。
+- **实测**：`/sys/class/graphics/fb0/pan` 在 `0,0` 与 `0,800` 间逐秒交替；抓整幅 1.5MB fb，`pan=0,0` 时第 0 页时钟与 `date` 一致（01:36:39），双页各自完整；md5 `/usr/bin/launcher`=`/var/upgrade/launcher_new`。无撕裂/闪烁。

@@ -387,12 +387,25 @@ static int handle_msg(unsigned char *buf, int n)
 
 static void draw_ui(void)
 {
+    static int lcd_on = 0;
     int fd = open("/dev/fb0", O_RDWR);
     if (fd < 0) return;
-    ioctl(fd, FB_LCD_ENABLE_IOCTL, 0);
-    void *m = mmap(NULL, FB_BYTES, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (!lcd_on) {
+        ioctl(fd, FB_LCD_ENABLE_IOCTL, 0);
+        lcd_on = 1;
+    }
+    /* fb0 双缓冲：virtual_size=480x1600，整幅映射两页，避免只映射一页 */
+    void *m = mmap(NULL, FB_BYTES * 2, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (m == MAP_FAILED) { close(fd); return; }
-    g_fb = (uint16_t *)m;
+
+    /* 读当前显示页，画到不可见的另一页，画完整体 pan 切换，避免边画边扫出造成撕裂/闪烁 */
+    unsigned int vi[40];
+    memset(vi, 0, sizeof(vi));
+    int cur_page = 0;
+    if (ioctl(fd, FB_GET_VSCREENINFO_IOCTL, vi) == 0 && vi[5] >= (unsigned int)FB_PHYS_H)
+        cur_page = 1;
+    int next_page = 1 - cur_page;
+    g_fb = (uint16_t *)((char *)m + next_page * FB_BYTES);
 
     char sub[SUBTITLE_MAX + 1];
     pthread_mutex_lock(&g_sub_lock);
@@ -440,19 +453,15 @@ static void draw_ui(void)
     int fw = (int)strlen(foot) * 6 * 2 - 2;
     fb_ascii((UI_W - fw) / 2, 446, 2, 0x4208, foot);
 
-    munmap(m, FB_BYTES);
+    munmap(m, FB_BYTES * 2);
     g_fb = NULL;
-    /* 厂商合成器（libswcomposer）用 FBIOPAN_DISPLAY 切换双缓冲页；只调 0xc0046625 屏幕不会更新 */
-    unsigned int vi[40];
-    memset(vi, 0, sizeof(vi));
-    if (ioctl(fd, FB_GET_VSCREENINFO_IOCTL, vi) == 0) {
-        vi[4] = 0; /* xoffset */
-        vi[5] = 0; /* yoffset: 固定显示第 0 页（本 stub 绘制区） */
-        int pr = ioctl(fd, FB_PAN_DISPLAY_IOCTL, vi);
-        if (pr < 0 && !g_pan_warned) {
-            g_pan_warned = 1;
-            logmsg("FBIOPAN_DISPLAY failed errno=%d", errno);
-        }
+    ioctl(fd, FB_GET_VSCREENINFO_IOCTL, vi);
+    vi[4] = 0; /* xoffset */
+    vi[5] = next_page * FB_PHYS_H; /* 切到刚画好的页 */
+    int pr = ioctl(fd, FB_PAN_DISPLAY_IOCTL, vi);
+    if (pr < 0 && !g_pan_warned) {
+        g_pan_warned = 1;
+        logmsg("FBIOPAN_DISPLAY failed errno=%d", errno);
     }
     ioctl(fd, FB_REFRESH_IOCTL, 0);
     close(fd);
