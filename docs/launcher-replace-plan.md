@@ -1,0 +1,229 @@
+# B 方案：替换 launcher 释放 8–9MB（方案 + 操作手册 + 兜底）
+
+> 前提：不改动 `/usr/bin/manager`、`/usr/bin/launcher`（都在 squashfs 只读分区）。
+> 所有新增物只放 `/var/upgrade`（nand0p5，vfat，可写；开机由 rcS 自动挂载）。
+> 目标：用极简程序顶替 launcher（实测 launcher RSS 10.2MB / PSS 9.34MB），净省约 8–9MB。
+
+---
+
+## 0. 原理与注入点
+
+1. **rcS 顺序**（`/etc/init.d/rcS`）：
+   - 第 44–45 行：`export LD_LIBRARY_PATH=/var/upgrade:$LD_LIBRARY_PATH`；`export PATH=/var/upgrade:$PATH`
+   - 第 64 行：`mount_varlib`
+   - 第 68/74 行：`manager &>/dev/ttyprintk &`
+   - 第 77 行：`/etc/test.sh &`（→ `/var/upgrade/test.sh`，启动 telnetd、xwebd、sair、mem_tidy 等）
+2. 因此：**在 `/var/upgrade/` 放一个名为 `manager` 的可执行文件（wrapper）**，rcS 调 `manager` 时就会先执行它；wrapper 用 `mount --bind` 把自研 launcher 盖到 `/usr/bin/launcher`（只读目标也能 bind，已实测 busybox `mount --bind` 可用），再 `exec` 真 manager。
+3. **manager 补丁点**（仅防异常退出复位，非启动必需）：
+   - `manager`（15256B）中唯一一处 `reboot` 在 `0x12e04`：waitpid 线程里，子进程 `status & 0x7f != 0`（被信号杀死）→ 打印 `exited abnormally,so reboot system` → 若全局标志（0x23728）为 0 执行 `system("reboot")`；正常退（exit 0）不触发。
+   - 最小补丁：把 `0x12e04` 的 `bl system`（`ebfffe68`）改为 NOP（`e1a00000`）。
+   - **喂狗线程（0x1149c：`check_soft_watchdogs` + 写 `/dev/watchdog`）完全不动**，不存在喂狗交接空档。
+4. 启动后替换了 launcher，只要 stub 常驻不退出，**不打 manager 补丁也不会重启**；补丁只用于 stub 崩溃/被 kill 时不整机复位。
+
+---
+
+## 1. 文件清单（全部在 `/var/upgrade`）
+
+| 文件 | 作用 | 阶段 |
+|---|---|---|
+| `manager` | 开机 wrapper（shell）：兜底判断 → 注入 → `exec` 真 manager | S0 起 |
+| `manager_wrapper.log` | wrapper 启动日志（确认是否命中） | S0 起 |
+| `DISABLE_B` | 旗标文件：存在则 wrapper 跳过一切注入、直接跑原版 manager | S0 起 |
+| `launcher_new` | 自研轻量 launcher（先只注册+保活，后加 UI） | S1 起 |
+| `manager_patched` | 打了 NOP 补丁的 manager | S2 起 |
+| `manager.orig`、`launcher.orig` | 原厂二进制备份（只作核对/回退手动用，不参与启动） | 建议 |
+
+启动尾数：`.boot_happened`、`.boot_alive_marker`、`.boot_crash_count` 已在用（见 `boot_watchdog.sh`）。
+
+---
+
+## 2. 兜底措施（四层）
+
+### 2.1 零侵入
+只读 rootfs 一个字节都不改；所有产物都在 `/var/upgrade`。回退 = 开启 `DISABLE_B`（或删除 `/var/upgrade/manager`）。
+
+### 2.2 自动回退（3 次短命启动）
+复用 `boot_watchdog.sh` 的标记法（不依赖时钟）：
+- 每次启动 wrapper 先看 `.boot_alive_marker` 是否存在：
+  - 存在 → 上次启动活过了 120s，清掉标记、计数器归零；
+  - 不存在且 `.boot_happened` 存在 → 上次短命，`.boot_crash_count` +1；
+  - 首次启动 → 不动。
+- 每次启动 touch `.boot_happened`，后台 `(sleep 120 && touch .boot_alive_marker) &`。
+- 若 `.boot_crash_count >= 3`：wrapper 自动写 `DISABLE_B`，以后直接走原版。
+- 为什么有效：manager 启动失败时不喂狗，看门狗约 50s 复位 < 120s，存活标记永远写不出来，计数必然累加。
+- 注意：这套计数与 `boot_watchdog.sh` 现有逻辑共用文件；实施时把归零/计数规则对齐，不要另起一套同名文件互相清掉。
+
+### 2.3 手动禁用开关 `DISABLE_B`
+- wrapper 第一行判断：`[ -f /var/upgrade/DISABLE_B ]` → 记日志 → `exec /usr/bin/manager "$@"`（不 bind、不补丁）。
+- 设备在线时创建方式（设备 IP `192.168.1.19`）：
+  ```bash
+  # 方式 A：直接走 xwebd 原始上传接口（任何文件均可，空文件/纯文本）
+  printf 'disable\n' > /tmp/DISABLE_B
+  curl -s -X POST "http://192.168.1.19:8080/api/upload?path=/var/upgrade" \
+       -H "Content-Type: application/octet-stream" -H "X-Filename: DISABLE_B" \
+       --data-binary @/tmp/DISABLE_B
+  # 校验
+  curl -s "http://192.168.1.19:8080/api/files?path=/var/upgrade" | head -c 300
+  ```
+  - 面板/网页：设备管理页 → 文件管理 → 上传到 `/var/upgrade`，文件名填 `DISABLE_B`（面板 `/api/files/upload` 会把 multipart 转成上面的 raw 上传）。
+  - 注意：xwebd 的 `/api/files/upload` 只收 multipart（`-F`）；`/api/upload` 收 `application/octet-stream` + `X-Filename`。`DISABLE_B` 走 `/api/upload` 最稳。
+  - 也可以经 `python3 /tmp/devsh.py "touch /var/upgrade/DISABLE_B"`（devsh 是临时工具，长期以 xwebd 上传为准）。
+  - 删除旗标恢复注入：`curl -s -X DELETE "http://192.168.1.19:8080/api/files?path=/var/upgrade/DISABLE_B"`（插件 `files/delete` 路由；若失败用 devsh `rm`）。
+- 物理兜底：内核 cmdline `console=ttyS5,115200`，inittab 在 `/dev/console` 开 shell；接串口线可进 shell 删/建旗标或改名 `manager`。
+
+### 2.4 wrapper 自身安全
+- 纯 POSIX sh，几行；本地 `sh -n`、设备上以 `B_MANAGER_BIN=/bin/echo` 干跑验证。
+- 注入步骤全部 `|| true`；最后无条件 `exec "${B_MANAGER_BIN:-/usr/bin/manager}" "$@"`。
+- 所有文件 LF 换行（vfat 上 CRLF 会导致 `#!/bin/sh\r` 报 not found）。
+
+### 2.5 灰度顺序
+| 阶段 | 做什么 | 成功判据 | 失败时 |
+|---|---|---|---|
+| **S0** | 只放 wrapper（只写日志 + `exec /usr/bin/manager`），重启一次 | `/var/upgrade/manager_wrapper.log` 出现启动行；系统正常回归 | wrapper 未命中 → 什么都没变；出错 → 看门狗复位 + 120s 计数，3 次后 S0 wrapper 自身仍应能 exec 原版（代码极简） |
+| **S1** | wrapper 增加 `mount --bind /var/upgrade/launcher_new /usr/bin/launcher`；launcher_new 为“注册+保活”stub（manager 仍原版） | 开机存活、`pidof launcher` 是 stub、free 增加 ~8–9MB 且 3 分钟不涨 | stub 崩溃：原版 manager 会 reboot；改回 `DISABLE_B` 或去掉 bind 行重试。因此建议 S1 同步部署 S2 补丁或先只在单次会话手动验证 |
+| **S2** | wrapper 再 `mount --bind /var/upgrade/manager_patched /usr/bin/manager`（或直接 `exec /var/upgrade/manager_patched`） | kill stub 后系统不重启，10 分钟存活；确认日志 | 自动计数 3 次后 `DISABLE_B` 自动置位 |
+
+> 安全建议：S1 与 S2 一起做但保留 `DISABLE_B` 预设？更稳：先把 S2 的 `manager_patched` 放进去，但 wrapper 默认只执行原版；验证 stub 常驻稳定后再 `touch .enable_patch`。文档按 S0→S1→S2 三步，实际可合步但必须留 `DISABLE_B`。
+
+---
+
+## 3. 具体步骤
+
+### S0：验证 PATH 注入（最小验证，零功能改动）
+
+**3.1 本地写 wrapper**（`/tmp/manager`；注意 LF 换行）：
+
+```sh
+#!/bin/sh
+# /var/upgrade/manager - B plan wrapper (S0: log + exec original manager)
+UPG=/var/upgrade
+LOG=$UPG/manager_wrapper.log
+echo "wrapper start uptime=$(cut -d' ' -f1 /proc/uptime 2>/dev/null) args=$*" >> "$LOG" 2>/dev/null
+
+# dry-run 支持：B_MANAGER_BIN=/bin/echo /var/upgrade/manager foo
+if [ -n "$B_MANAGER_BIN" ]; then
+    exec "$B_MANAGER_BIN" "$@"
+fi
+
+if [ -f "$UPG/DISABLE_B" ]; then
+    echo "DISABLE_B present -> bypass injection" >> "$LOG" 2>/dev/null
+    exec /usr/bin/manager "$@"
+fi
+
+# 独立启动计数（不共用 boot_watchdog.sh 的 .boot_* 文件）
+# 阈值=2：抢在 boot_watchdog.sh 的 3 次紧急回退之前禁用注入，避免误删 sair/xwebd
+B_ALIVE="$UPG/.b_boot_alive"
+B_HAPPEN="$UPG/.b_boot_happened"
+B_CNT="$UPG/.b_boot_crash_count"
+if [ -f "$B_ALIVE" ]; then
+    rm -f "$B_ALIVE"
+    echo 0 > "$B_CNT"
+elif [ -f "$B_HAPPEN" ]; then
+    c=$(cat "$B_CNT" 2>/dev/null || echo 0)
+    case "$c" in *[!0-9]*) c=0 ;; esac
+    c=$((c + 1))
+    echo "$c" > "$B_CNT"
+    if [ "$c" -ge 2 ]; then
+        echo "short-boot x$c -> auto DISABLE_B, exec original manager" >> "$LOG" 2>/dev/null
+        touch "$UPG/DISABLE_B"
+        exec /usr/bin/manager "$@"
+    fi
+else
+    echo 0 > "$B_CNT"
+fi
+touch "$B_HAPPEN"
+( sleep 120 && touch "$B_ALIVE" ) >/dev/null 2>&1 &
+
+# ===== S1 注入点（S0 留空）=====
+# [ -x "$UPG/launcher_new" ] && mount --bind "$UPG/launcher_new" /usr/bin/launcher || true
+# ===== S2 注入点（S0 留空）=====
+# [ -f "$UPG/manager_patched" ] && mount --bind "$UPG/manager_patched" /usr/bin/manager || true
+
+exec /usr/bin/manager "$@"
+```
+
+**3.2 上传**：
+
+```bash
+# 设备 xwebd 在 192.168.1.19:8080
+curl -s -X POST "http://192.168.1.19:8080/api/upload?path=/var/upgrade" \
+  -H "Content-Type: application/octet-stream" -H "X-Filename: manager" \
+  --data-binary @/tmp/manager
+curl -s "http://192.168.1.19:8080/api/files?path=/var/upgrade" | head -c 400   # 确认出现 manager
+```
+
+**3.3 干跑**（不重启，验证脚本可执行、逻辑正确）：
+
+```bash
+python3 /tmp/devsh.py "ls -l /var/upgrade/manager; sh -n /var/upgrade/manager; B_MANAGER_BIN=/bin/echo /var/upgrade/manager testarg; tail -3 /var/upgrade/manager_wrapper.log"
+```
+期望输出 `testarg` 且日志有 `wrapper start ... args=testarg`。
+
+**3.4 重启验证**：
+```bash
+python3 /tmp/devsh.py "sync; reboot"
+# 等待 ~60-90s，轮询 http://192.168.1.19:8080/api/version 恢复
+```
+随后检查：
+```bash
+python3 /tmp/devsh.py "cat /var/upgrade/manager_wrapper.log | tail -3; cat /var/upgrade/.boot_crash_count 2>/dev/null; uptime; pidof manager launcher sair xwebd"
+```
+成功判据：日志有本次启动的 wrapper start / DISABLE_B 行（说明 rcS 命中了 wrapper）；manager/launcher/sair/xwebd 全部存活；`.boot_crash_count` 应为 0（上次存活 >120s 后归零）。
+
+**3.5 验证手动禁用开关**（可选）：
+上传 `DISABLE_B` → 重启 → 日志应出现 `DISABLE_B present -> bypass injection` 且系统正常；确认后删除 `DISABLE_B`。
+> 注意 S3.1 的计数逻辑与 `boot_watchdog.sh` 共用 `.boot_alive_marker` 等文件：boot_watchdog.sh 也在开机时读并删除/创建这些文件，可能导致重复计数或提前归零。实施前需看 `boot_watchdog.sh` 全文，决定复用其计数还是给 B 单独命名一套（推荐单独命名：`.b_boot_happened` / `.b_alive_marker` / `.b_crash_count`）。
+
+### S1：替换 launcher 为 stub（不改 manager）
+- 用 `device/assistant/include/reverse/applib_api.h` 写最小 C 程序 `launcher_new`：`applib_init` → 注册 `launcher`（`applib_register_app`/`applib_run_module` 按已有逆向接口）→ `get_msg/dispatch_msg` 死循环；暂不绘屏。
+- 编译用编译机 `root@67.215.237.94:/opt/zb-build/...`（同一工具链），拷回并上传 `launcher_new`。
+- wrapper 打开 S1 那行 bind；保证 launcher_new 不退出（对 SIGTERM 先忽略或直接常驻）。
+- 重启后 `ps | grep launcher` 应为 `launcher_new` 进程，`free` 应多 ~8–9MB；`/proc/<pid>/smaps` 仅几百 KB。
+- **风险**：S1 期间 manager 仍是原版，若 stub 因任何原因被信号杀死 → 原版 manager 立即 reboot；所以先在 S2 补丁到位后再长时间跑 S1，或提前把 manager_patched 准备好并在 S1 wrapper 同时启用 S2 的 bind。
+
+### S2：manager 补丁（防复位）
+补丁生成（本地对 `/tmp/manager.bin`）：
+```bash
+# 文件偏移：vaddr 0x12e04 - 0x10000 = 0x2e04；原值 ebfffe68 (bl system)
+python3 - <<'PY'
+d=bytearray(open('/tmp/manager.bin','rb').read())
+assert d[0x2e04:0x2e08] == bytes.fromhex('ebfffe68'), d[0x2e04:0x2e08].hex()
+d[0x2e04:0x2e08] = bytes.fromhex('e1a00000')  # NOP
+open('/tmp/manager_patched','wb').write(d)
+PY
+```
+- 上传 `manager_patched`；wrapper 打开 S2 的 bind 行（或 `exec /var/upgrade/manager_patched`）。
+- 验证：重启后 kill launcher 子进程（stub）→ 设备应**不重启**，日志出现 `exited abnormally` 但没执行 reboot。
+- 注意：若直接 bind `/usr/bin/manager`，当前 wrapper 自己已 exec 过 patched（新进程），bind 目标路径只影响后续 exec；两种写法都行。推荐 `exec "$UPG/manager_patched"` 更直白。
+
+### S3（后续）：自研轻量 UI
+- 方案 A：裸写 `/dev/fb0`（800×480 RGB565）+ `/dev/input/eventX` 触摸/按键，字体位图自备。
+- 方案 B：复用 `libgui.so`/`libcommonui.so`（PSS 各约 100–200KB）画简单界面。
+- 先实现：时钟/网络状态/语音状态文字；后续再接音量、设置等。原版功能（开关机动画、音量条、设备端 WiFi 设置、屏显对话）会缺失，由面板/xwebd 接管。
+
+---
+
+## 4. 常用运维命令
+
+```bash
+# 设备状态
+python3 /tmp/devsh.py "uptime; pidof manager launcher sair xwebd; free | sed -n 2p; cat /var/upgrade/manager_wrapper.log | tail -5"
+# 上传任意文件到 /var/upgrade
+curl -s -X POST "http://192.168.1.19:8080/api/upload?path=/var/upgrade" \
+  -H "Content-Type: application/octet-stream" -H "X-Filename: <文件名>" --data-binary @<本地路径>
+# 下载查看
+curl -s "http://192.168.1.19:8080/api/files/download?path=/var/upgrade/<文件名>"
+# 禁用/恢复 B 注入
+printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/upload?path=/var/upgrade" -H "Content-Type: application/octet-stream" -H "X-Filename: DISABLE_B" --data-binary @/tmp/DISABLE_B
+```
+
+## 5. 一键回退
+任选其一：
+1. 上传 `/var/upgrade/DISABLE_B` → 重启 → 原版启动（注入被跳过）。
+2. 删除 `/var/upgrade/manager` → 重启 → rcS 找不到 wrapper，直接走 `/usr/bin/manager`。
+3. 串口 ttyS5 进入 shell 执行上面任意一项。
+
+## 6. 遗留事项
+- 已隔离计数文件（`.b_boot_*`）；仍建议观察两次正常启动后 `.b_boot_crash_count` 是否归零。
+- 自研 launcher 需遵守 applib 协议（注册、消息循环、同步消息应答、软看门狗），具体消息集需在 S1 实测补全。
+- 本文档基于 2026-12-15 静态分析 + 实测数据（launcher PSS 9343K、manager 唯一 reboot 0x12e04、rcS PATH 顺序、bind 可用）。
