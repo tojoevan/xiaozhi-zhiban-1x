@@ -2101,6 +2101,41 @@ static int handle_post_assistant_activate(int fd, const char *body, const char *
     return send_json(fd, 200, "{\"code\":0,\"msg\":\"ok\"}");
 }
 
+static int handle_post_assistant_media_play(int fd, const char *body, const char *query) {
+    if (!body || !*body) return send_error(fd, 400, "Empty request body");
+    char url[1008];
+    if (parse_json_str(body, "url", url, sizeof(url)) != 0 || !url[0])
+        return send_error(fd, 400, "Missing url");
+    if (strncmp(url, "http://", 7) != 0 && strncmp(url, "https://", 8) != 0)
+        return send_error(fd, 400, "url must start with http:// or https://");
+    for (const char *p = url; *p; p++) {
+        if (*p == '"' || *p == '\\' || (unsigned char)*p < 0x20)
+            return send_error(fd, 400, "Invalid URL characters");
+    }
+    char cmd_json[1100];
+    int cmd_len = snprintf(cmd_json, sizeof(cmd_json),
+        "{\"cmd\":\"play_url\",\"url\":\"live://%s\"}", url);
+    if (cmd_len <= 0 || cmd_len >= (int)sizeof(cmd_json))
+        return send_error(fd, 400, "URL too long");
+    if (send_sair_cmd(cmd_json, cmd_len) != 0)
+        return send_error(fd, 502, "Failed to write play_url command");
+    int r = signal_sair("电台播放");
+    if (r == -2) return send_error(fd, 404, "sair not running");
+    if (r != 0) return send_error(fd, 500, "Cannot signal sair");
+    XLOG_I(TAG, "电台播放: url=%s", url);
+    return send_json(fd, 200, "{\"ok\":true}");
+}
+
+static int handle_post_assistant_media_stop(int fd, const char *body, const char *query) {
+    char cmd[] = "{\"cmd\":\"stop_media\"}";
+    if (send_sair_cmd(cmd, sizeof(cmd) - 1) != 0)
+        return send_error(fd, 502, "Failed to write stop_media command");
+    int r = signal_sair("停止电台");
+    if (r == -2) return send_error(fd, 404, "sair not running");
+    if (r != 0) return send_error(fd, 500, "Cannot signal sair");
+    return send_json(fd, 200, "{\"ok\":true}");
+}
+
 static int handle_get_assistant_config(int fd, const char *body, const char *query) {
     if (access(XWEBD_SAIR_BIN, F_OK) != 0)
         return send_json(fd, 200, "{\"ws_url\":\"\",\"ws_token\":\"\",\"log_level\":\"\",\"mcp_endpoint\":\"\",\"listening_mode\":\"\"}");
@@ -2249,6 +2284,8 @@ static const route_t g_routes[] = {
     {"POST",   "/api/assistant/wakeup",      handle_post_assistant_wakeup},
     {"POST",   "/api/assistant/abort",       handle_post_assistant_abort},
     {"POST",   "/api/assistant/activate",     handle_post_assistant_activate},
+    {"POST",   "/api/assistant/media/play",   handle_post_assistant_media_play},
+    {"POST",   "/api/assistant/media/stop",   handle_post_assistant_media_stop},
     {"POST",   "/api/assistant/uninstall",   handle_post_assistant_uninstall},
     {"POST",   "/api/assistant/logs/clear",  handle_post_assistant_logs_clear},
     {"POST",   "/api/self-update",           handle_post_self_update},
