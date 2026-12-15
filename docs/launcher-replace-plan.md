@@ -243,3 +243,22 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - stub 内存：**RSS 416K / PSS 133K**（原 launcher RSS 10.2M / PSS 9.34M）；free 从 ~1.1M → **8.2M**（used 56.6M → 47.4M，约省 9MB）
   - 无 launcher 相关异常日志；屏幕目前停在启动画面（未绘屏）。
 - 下一步 S2：上传 `manager_patched`（NOP 0x12e04）并启用 wrapper 的 S2 exec/bind，验证 kill stub 不触发整机重启。
+
+
+---
+
+## 8. S2 实施记录（2026-12-15 23:46–23:50，已实测防复位成功）
+
+- 生成 `manager_patched`：原版 `/usr/bin/manager`（15256B）仅改 1 条指令——`0x12e04` 的 `bl system@plt`（文件偏移 `0x2e04`，字节 `66 f8 ff eb`）→ ARM NOP `00 00 a0 e1`（`e1a00000`）。其余字节完全相同，md5 `a311608389916e60379ffd9fb7a43fc0`。
+  ```python
+  d = bytearray(open('/tmp/manager.bin','rb').read())
+  assert d[0x2e04:0x2e08] == bytes.fromhex('66f8ffeb')
+  d[0x2e04:0x2e08] = bytes.fromhex('0000a0e1')
+  open('/tmp/manager_patched','wb').write(d)
+  ```
+- wrapper 启用 S2 注入：`mount --bind /var/upgrade/manager_patched /usr/bin/manager` 后再 `exec /usr/bin/manager`；日志确认 `S2 bind manager OK`，且 `md5sum /usr/bin/manager` 与 `manager_patched` 一致（a3116083…）。未改只读 rootfs。
+- **23:46 启动**：S1+S2 均成功，manager(140)/launcher stub(196)/xwebd/sair 在线，free 9.0MB。
+- **防复位实测**：`kill -9 <launcher stub 196>`（23:47:27，uptime 50.81s）→ **等待 65 秒后 uptime 连续到 134.98s，整机未重启**；manager(140) 仍存活，xwebd/sair 正常。证明 NOP 那条 `system("reboot")` 分支生效，看门狗由 manager 正常喂狗未受影响。
+- 复位恢复：23:49 reboot 后 wrapper 再次 S1+S2 成功，launcher stub(PID 198) 拉起，系统正常。
+- 现状：屏幕仍为启动画面（stub 未绘屏）；launcher stub 若意外退出不会自动拉起，需重启设备恢复（面板/语音链路不依赖 launcher 存活）。
+- 下一步（可选）：自研轻量 UI（fb0 800×480 RGB565 + 触摸/按键，或改为面板远程控制），或给 manager 补丁再加“检测到 launcher 退出后重新拉起 stub”逻辑。

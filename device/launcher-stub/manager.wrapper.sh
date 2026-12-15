@@ -49,7 +49,9 @@ touch "$B_HAPPEN"
 if [ -x "$UPG/launcher_new" ]; then
     mount --bind "$UPG/launcher_new" /usr/bin/launcher && echo "S1 bind launcher OK" >> "$LOG" || echo "S1 bind launcher FAILED" >> "$LOG"
 fi
-# ===== S2 injection point (empty in S0) =====
-# [ -f "$UPG/manager_patched" ] && mount --bind "$UPG/manager_patched" /usr/bin/manager || true
+# ===== S2 injection point =====
+if [ -f "$UPG/manager_patched" ]; then
+    mount --bind "$UPG/manager_patched" /usr/bin/manager && echo "S2 bind manager OK" >> "$LOG" || echo "S2 bind manager FAILED" >> "$LOG"
+fi
 
 exec /usr/bin/manager "$@"
