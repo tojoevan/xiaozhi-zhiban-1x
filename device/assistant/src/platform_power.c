@@ -207,6 +207,57 @@ fail_stop:
     return -1;
 }
 
+/* ---- 在线电台流(直播)受控入口 ----
+ * 直播流是无限长的, 不能走 media_play_thread 的 30s 停滞兜底(会把流停掉);
+ * 因此单独保存 handle, 由 stop_media 命令显式停止 */
+static void *g_stream_mp = NULL;
+
+int platform_media_play_url(const char *url)
+{
+    if (!url || !*url)
+        return -1;
+    /* 只接受直播流前缀, 防止任意协议/本地路径经此入口注入 */
+    if (strncmp(url, "live://http://", 13) != 0 &&
+        strncmp(url, "live://https://", 14) != 0)
+        return -2;
+    if (strlen(url) >= 1024)
+        return -3;
+    if (mp_api_resolve() != 0)
+        return -4;
+    if (g_stream_mp)
+        platform_media_stop_stream();
+
+    void *mp = s_f_open();
+    if (!mp)
+    {
+        PLOG_W("PW", "mp_open 失败(流): %s", url);
+        return -5;
+    }
+    /* set_file 成功返回 strlen(url)(>0), 失败 -1; play 失败返回负数 */
+    if (s_f_set(mp, url) < 0 || s_f_play(mp) < 0)
+    {
+        PLOG_W("PW", "mp_set_file/mp_play 失败(流): %s", url);
+        s_f_close(mp);
+        return -6;
+    }
+    g_stream_mp = mp;
+    g_media_playing = 1;
+    PLOG_I("PW", "电台流起播: %s", url);
+    return 0;
+}
+
+int platform_media_stop_stream(void)
+{
+    if (!g_stream_mp)
+        return -1;
+    s_f_stop(g_stream_mp);
+    s_f_close(g_stream_mp);
+    g_stream_mp = NULL;
+    g_media_playing = 0;
+    PLOG_I("PW", "电台流已停止");
+    return 0;
+}
+
 /* ---- 优雅关机 ---- */
 
 /**

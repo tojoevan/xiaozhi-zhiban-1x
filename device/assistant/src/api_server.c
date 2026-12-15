@@ -599,6 +599,28 @@ void api_server_check_commands(void)
         extern void use_limit_play_prompt(void);
         use_limit_play_prompt();
     }
+    else if (strcmp(cmd, "play_url") == 0)
+    {
+        /* 在线电台受控入口: 走 platform_media_play_url(白名单 live://http(s)://),
+         * 复用已初始化的 applib/music_player 通道, 不新建独立进程 */
+        char url[1024] = {0};
+        extern int platform_media_play_url(const char *url);
+        if (parse_json_str(buf, "url", url, sizeof(url)) != 0)
+        {
+            PLOG_W(TAG, "play_url 命令缺少 url 字段");
+        }
+        else
+        {
+            int r = platform_media_play_url(url);
+            PLOG_I(TAG, "电台播放命令: url=%s -> %d", url, r);
+        }
+    }
+    else if (strcmp(cmd, "stop_media") == 0)
+    {
+        extern int platform_media_stop_stream(void);
+        int r = platform_media_stop_stream();
+        PLOG_I(TAG, "电台停止命令 -> %d", r);
+    }
     else if (strcmp(cmd, "poweroff") == 0)
     {
         /* 电池插件低电自护: 原生低电链实测不触发(2026-08-30 深放3.12V硬断电),

@@ -64,6 +64,22 @@ int platform_media_play_file(const char *path);
  */
 int platform_media_is_playing(void);
 
+/**
+ * @brief 播放在线电台直播流(仅接受 live://http(s):// 前缀)
+ *
+ * 无时间上限, 需 platform_media_stop_stream() 显式停止;
+ * 播放期 g_media_playing=1(与提示音同一标志, 限时锁仍会拦截唤醒)。
+ * @return 0=已起播, -1=空参数, -2=前缀不在白名单, -3=过长, -4=符号解析失败,
+ *         -5=mp_open 失败, -6=mp_set_file/mp_play 失败
+ */
+int platform_media_play_url(const char *url);
+
+/**
+ * @brief 停止电台直播流
+ * @return 0=已停止, -1=没有在播的流
+ */
+int platform_media_stop_stream(void);
+
 #ifdef __cplusplus
 }
 #endif
