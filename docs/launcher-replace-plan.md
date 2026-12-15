@@ -262,3 +262,22 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - 复位恢复：23:49 reboot 后 wrapper 再次 S1+S2 成功，launcher stub(PID 198) 拉起，系统正常。
 - 现状：屏幕仍为启动画面（stub 未绘屏）；launcher stub 若意外退出不会自动拉起，需重启设备恢复（面板/语音链路不依赖 launcher 存活）。
 - 下一步（可选）：自研轻量 UI（fb0 800×480 RGB565 + 触摸/按键，或改为面板远程控制），或给 manager 补丁再加“检测到 launcher 退出后重新拉起 stub”逻辑。
+
+
+---
+
+## 9. S2 增强：launcher 退出后自动重新拉起（2026-12-16 00:00，已实测）
+
+> 取代 §8 中“仅 NOP reboot 分支”的 manager_patched（md5 a3116083…）：NOP 只能防重启，不会拉起 launcher。现改为保留原 `bl system`，仅替换命令字符串。
+
+- **manager 补丁**（15256B，md5 `b36778098a58b9319c35a7350f634e69`）：`0x12e04` 的 `bl system@plt`（`ebfff866`）**保持原样**；只把 `.rodata` 文件偏移 `0x34af` 的命令串 `reboot\0`（`72 65 62 6f 6f 74 00`）改为 `resp &\0`（`72 65 73 70 20 26 00`，等长 7 字节）。异常退出时 manager 执行的变成 `system("resp &")`。
+- **`resp` 守护脚本**（仓库 `device/launcher-stub/resp`，设备 `/var/upgrade/resp`，755）：
+  - `.resp.pid` 单例锁；`trap '' HUP`；
+  - 每 5 秒检查 `pidof launcher`，缺失则 `launcher >/dev/null 2>&1 &`（PATH 中 `/usr/bin/launcher` 已被 bind 为 stub，argv[0]=launcher）；
+  - 日志写入 `/var/upgrade/launcher_stub.log`（`resp: guard started/relaunching` + stub 的 `boot pid=…`）。
+- **实测**：
+  - 23:59:43 启动（S1+S2 bind OK，stub pid196）；
+  - 00:00:06 `kill -9 196` → 同秒 manager 触发 `resp`（pid395）并拉起新 launcher pid401，日志 `pre applib_register_app(launcher)=1 errno=17` → `applib_init=1`；uptime 连续（31.73s），未重启；
+  - 00:00:35 再 `kill -9 401` → 00:00:36 拉起 pid430（`register_app=0`），uptime 连续（82.5s）；
+  - 内存：free ~6–9MB 波动（主因缓存/buffer），stub RSS 1.4M 左右/虚拟；manager/xwebd/sair 正常。
+- 注意：`resp` 由 manager 的异常退出分支触发（仅信号异常退出；stub 正常 exit 0 不会触发，但 stub 目前仅收到信号才退出）；若 `resp` 被杀，下次 launcher 异常退出会重新启动它。
