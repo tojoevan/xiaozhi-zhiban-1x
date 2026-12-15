@@ -300,7 +300,7 @@ static int exec_tool(mcp_handler_t *mcp, const char *name, const char *args_json
     if (strcmp(name, "self.audio_speaker.volume_up") == 0)
     {
         /* 原生音量直接设置：此前注入 /dev/input/event2 的 115 键无效(写 evdev 不产生输入事件) */
-        int nv = volume_adjust(2);
+        int nv = volume_adjust(VOLUME_STEP);
         if (nv < 0)
         {
             snprintf(result, result_size, "volume up failed");
@@ -313,7 +313,7 @@ static int exec_tool(mcp_handler_t *mcp, const char *name, const char *args_json
 
     if (strcmp(name, "self.audio_speaker.volume_down") == 0)
     {
-        int nv = volume_adjust(-2);
+        int nv = volume_adjust(-VOLUME_STEP);
         if (nv < 0)
         {
             snprintf(result, result_size, "volume down failed");

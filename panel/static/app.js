@@ -1576,13 +1576,13 @@ async function volSave() {
     else toast('音量设置失败: ' + (r.error || ''), 'error');
 }
 
-/* 面板 −/+ 按钮：步进 1（0-40），立即保存 */
+/* 面板 −/+ 按钮：步进 4（原生音量 11 档 0,4,...,40），立即保存 */
 async function volStep(delta) {
     if (!S.wl.connected) return;
     var s = $('volSlider');
     var cur = parseInt(s.value, 10);
     if (isNaN(cur)) cur = 20;
-    var v = Math.max(0, Math.min(40, cur + delta));
+    var v = Math.max(0, Math.min(40, Math.round((cur + delta) / 4) * 4));
     if (v === cur) return;
     s.value = v;
     volOnInput();

@@ -364,3 +364,12 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - 面板 API `PUT /api/assistant/config {"volume":30}` → `/tmp/volume_osd`=`30 <ms>`；立即抓 fb 双页转 PNG：**OSD 卡片“VOLUME 30 + 进度条”与状态行 VOL 正常渲染**（01:59:24）；面板本地 3000 已返回新按钮与版本。
   - 物理音量键：sair 日志 `[KEY] 按键按下: code=114` → `音量键- -> 31`（homebrew 物理按键链路已打通，音量变化生效）。
   - ⚠️ 02:00:16 之后设备 192.168.1.19 离线（ping/8080 均不可达），未能继续连续验证两次按键递减值（日志两次均显示 ->31，需确认是否 `sound_get_sys_volume` 读回有延迟或按键并发）；待设备重新上线后复核，并确认第二次按音量减是否正常递减。
+
+### 14.1 关键校准：原生音量只有 11 档，步进必须是 4（02:04–02:06 实测）
+
+- 设备重启上线后扫描 `PUT volume=0..40`→读回实际值：**映射为 `ceil(v/4)*4` 的 11 档** `{0,4,8,12,16,20,24,28,32,36,40}`（如 29/30/31/32 全读回 32，1..4 全读回 4）。因此此前 ±1/±2 会被原生库重新量化回原值（32−1=31→32，表现为按音量键无变化；日志两次 `->31` 之谜即此）。
+- **修正**（sair **4.2.3** 已热更新；`status version=4.2.3`）：
+  - `xiaozhi_config.h` 新增 `VOLUME_STEP 4`；物理音量键（main 主循环）与 MCP `volume_up/down` 改 `volume_adjust(±VOLUME_STEP)`；
+  - `volume_adjust` 设置后读回 `sound_get_sys_volume()` 实际值再写 OSD/返回；`api_server` 面板 PUT 也读回实际值写 OSD + 日志 `(原生音量, 实际=xx)`，消除 OSD 与状态行不一致；
+  - 面板滑块 `step=4`、± 按钮 `±4`（`Math.round((cur±4)/4)*4`，clamp 0-40），版本 style v=52 / app.js v=77。
+- **验证**：`PUT volume=28` → 配置读回 28、`/tmp/volume_osd=28 <ms>`、抓 fb 双页：可见页 OSD `VOLUME 28` 进度条 + 状态行 `VOL:28` 一致（02:06:50 截图核对）。物理键待用户按键复核（上次日志已确认 code=114 进入主循环）。

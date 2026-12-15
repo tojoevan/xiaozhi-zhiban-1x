@@ -75,6 +75,8 @@
 #define GOODIX_KEY_VOLUP   115
 #define GOODIX_KEY_VOLDOWN 114
 
+/* 原生 sound 音量只有 11 档(实测 set→get：0,4,8,...,40)，必须按 4 为步进 */
+#define VOLUME_STEP 4
 #define WIFI_STATE_CONNECTED 5
 #define WIFI_INFO_SIZE       116
 

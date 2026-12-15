@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>小智 · 智伴</title>
-<link rel="stylesheet" href="/style.css?v=51">
+<link rel="stylesheet" href="/style.css?v=52">
 </head>
 <body class="light">
 <canvas id="particles"></canvas>
@@ -167,9 +167,9 @@
             </div>
             <div class="backlight-row">
               <span class="stat-label">音量</span>
-              <button class="vol-step" onclick="volStep(-1)" aria-label="音量减">−</button>
-              <input type="range" id="volSlider" class="bl-slider" min="0" max="40" step="1" value="20" oninput="volOnInput()" onchange="volSave()">
-              <button class="vol-step" onclick="volStep(1)" aria-label="音量加">+</button>
+              <button class="vol-step" onclick="volStep(-4)" aria-label="音量减">−</button>
+              <input type="range" id="volSlider" class="bl-slider" min="0" max="40" step="4" value="20" oninput="volOnInput()" onchange="volSave()">
+              <button class="vol-step" onclick="volStep(4)" aria-label="音量加">+</button>
               <span id="volValue" class="bl-value">--</span>
             </div>
             <div class="btn-row-even" style="margin-top:14px">
@@ -812,6 +812,6 @@
   </div>
 </div>
 
-<script src="/app.js?v=76"></script>
+<script src="/app.js?v=77"></script>
 </body>
 </html>

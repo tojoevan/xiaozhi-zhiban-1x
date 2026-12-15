@@ -203,9 +203,11 @@ int volume_adjust(int delta)
     if (nv < 0) nv = 0;
     if (nv > 40) nv = 40;
     g_app.mcp.sound_set_sys_volume(nv);
-    volume_osd_notify(nv);
+    int actual = g_app.mcp.sound_get_sys_volume();
+    if (actual < 0) actual = nv;
+    volume_osd_notify(actual);
     api_server_write_config();
-    return nv;
+    return actual;
 }
 
 static int parse_json_str(const char *json, const char *key, char *out, int out_size)
@@ -502,8 +504,10 @@ void api_server_check_commands(void)
                 if (g_app.mcp.sound_set_sys_volume)
                 {
                     g_app.mcp.sound_set_sys_volume(val);
-                    volume_osd_notify(val);
-                    PLOG_I(TAG, "volume=%d 已设置(原生音量)", val);
+                    int actual = g_app.mcp.sound_get_sys_volume();
+                    if (actual < 0) actual = val;
+                    volume_osd_notify(actual);
+                    PLOG_I(TAG, "volume=%d 已设置(原生音量, 实际=%d)", val, actual);
                     api_server_write_config();
                 }
                 else

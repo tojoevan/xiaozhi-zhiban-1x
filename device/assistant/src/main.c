@@ -3201,7 +3201,7 @@ int main(int argc, char *argv[])
             int up = app->pending_vol_up;
             app->pending_vol_up = 0;
             app->pending_vol_down = 0;
-            int nv = volume_adjust(up ? 1 : -1);
+            int nv = volume_adjust(up ? VOLUME_STEP : -VOLUME_STEP);
             PLOG_I("KEY", "音量键%s -> %d", up ? "+" : "-", nv);
         }
 
