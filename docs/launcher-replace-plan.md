@@ -281,3 +281,17 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - 00:00:35 再 `kill -9 401` → 00:00:36 拉起 pid430（`register_app=0`），uptime 连续（82.5s）；
   - 内存：free ~6–9MB 波动（主因缓存/buffer），stub RSS 1.4M 左右/虚拟；manager/xwebd/sair 正常。
 - 注意：`resp` 由 manager 的异常退出分支触发（仅信号异常退出；stub 正常 exit 0 不会触发，但 stub 目前仅收到信号才退出）；若 `resp` 被杀，下次 launcher 异常退出会重新启动它。
+
+
+---
+
+## 10. stub 最简屏显（2026-12-16 00:03–00:05，已实测）
+
+- `device/launcher-stub/launcher_stub.c` 新增 `/dev/fb0` 绘制（800×480 RGB565 mmap）：
+  - 深蓝底 `0x0841`，居中青色标题 `ZHIBAN 1X`（scale 6，5×7 点阵），下方灰色 `READY`（scale 2）；
+  - 仅在启动时画一次并 `munmap`，不常驻显存映射；无触摸/输入、无动态刷新；
+  - 新增 `signal(SIGHUP, SIG_IGN)`，避免被守护脚本/父进程挂断杀死；日志增加 `fb_draw_ui=0`。
+- 编译：`device/launcher-stub/build.sh`（远程 `/opt/zb-build/launcher-stub`），产物 9516B；上传为 `/var/upgrade/launcher_new`（md5 `d5231acb435d67437abc62b9b0603d18`）。
+- 实测：00:03:46 重启后 `fb_draw_ui=0`；抓 `/dev/fb0` 转 PNG 确认画面为深蓝底 + `ZHIBAN 1X` + `READY`，仅 3 种颜色；stub RSS **440K**（屏显后几乎不变）。
+- 复位守护复测：`kill -9 197` → 2 秒内 `resp`(407) 拉起新 launcher(412)，日志 `fb_draw_ui=0` + `applib_init=1`，uptime 连续（56.9s），未重启。
+- 当前视觉局限：静态文字、无时间/网络状态/对话反馈，无触摸交互；后续可演化成轻量 UI 或改为面板远程驱动。
