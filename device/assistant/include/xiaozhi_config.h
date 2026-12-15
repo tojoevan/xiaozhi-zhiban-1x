@@ -71,11 +71,9 @@
 
 #define GOODIX_KEY_HOME    102
 #define GOODIX_KEY_BACK     30
-#define GOODIX_KEY_VOLUP   242
-#define GOODIX_KEY_VOLDOWN 243
-
-#define INJECT_KEY_VOLUP   115
-#define INJECT_KEY_VOLDOWN 114
+/* goodix-ts 触摸屏实际上报的 Linux input 键码（KEY bitmap 实测支持 114/115） */
+#define GOODIX_KEY_VOLUP   115
+#define GOODIX_KEY_VOLDOWN 114
 
 #define WIFI_STATE_CONNECTED 5
 #define WIFI_INFO_SIZE       116

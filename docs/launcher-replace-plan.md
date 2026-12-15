@@ -347,3 +347,20 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - 整帧画完 `munmap` 后再 `FBIOPAN_DISPLAY` 一次切到该页（`yoffset = next_page*800`）+ `0xc0046625`；
   - `0x4611` 开屏 ioctl 改为仅在进程首次绘制时调用一次。
 - **实测**：`/sys/class/graphics/fb0/pan` 在 `0,0` 与 `0,800` 间逐秒交替；抓整幅 1.5MB fb，`pan=0,0` 时第 0 页时钟与 `date` 一致（01:36:39），双页各自完整；md5 `/usr/bin/launcher`=`/var/upgrade/launcher_new`。无撕裂/闪烁。
+
+---
+
+## 14. 音量加减优化（面板按钮 + 新屏音量 OSD + 物理音量键 + 语音 MCP，2026-12-16 01:46–02:03）
+
+- **发现的问题**：
+  - `goodix-ts`（/dev/input/event2）实际支持 Linux 键码 30/102/**114/115**（KEY_VOLUMEDOWN/UP，由 `B: KEY` 位图按 32 位字长解析得出）；sair 原先把音量键当成 242/243 且 touch_key 只放行 HOME/BACK，物理音量键**完全没反应**。
+  - MCP `self.audio_speaker.volume_up/down` 走 `inject_key_event()` 写 `/dev/input/event2`（evdev 写不产生输入事件且不检查 write 返回值），实测音量不变，语音“大点声/小点声”实际失效。
+  - 面板只有 0-40、step=2 滑块，无 ± 按钮；音量每 30s 才同步设备端变化。
+- **修改**：
+  - `assistant`：`xiaozhi_config.h` 音量键码改 **115/114**；`touch_key.c` 放行 114/115；`main.c on_key_event` 置 `pending_vol_up/down`，主循环调用 `volume_adjust(±1)`；`mcp_handler.c` volume_up/down 改为直接 `volume_adjust(±2)`（删掉无效注入函数/宏）；`api_server.c` 新增 `volume_adjust(delta)`（get→clamp 0..40→set→OSD→write_config）与 `volume_osd_notify(vol)`（原子写 `/tmp/volume_osd` = `"vol 单调时钟ms"`）；`api_server.c` 面板设置音量分支也调 OSD。**sair 4.2.1** 已通过 `/api/assistant/upgrade` 热更新上线（status version=4.2.1）。
+  - `launcher-stub`：状态行新增 `VOL:xx`（读 `/tmp/sair_config.json` 的 `"volume"` 字段）；`vol_osd_poll()` 每 200ms 读 `/tmp/volume_osd`，2 秒内显示音量 OSD 卡片（VOLUME、大数字、40 格进度条）；显示/到期时触发重绘（仍走双缓冲翻页）。
+  - `panel`：音量行加 **− / +** 按钮（每次 ±1、立即 PUT，0-40 clamp）；滑块 step 改 1；`refreshVolumeOnly` 从 30s 改为 10s（`S._tick % 2`）。版本 v=style 51 / app.js 76。
+- **实测**：
+  - 面板 API `PUT /api/assistant/config {"volume":30}` → `/tmp/volume_osd`=`30 <ms>`；立即抓 fb 双页转 PNG：**OSD 卡片“VOLUME 30 + 进度条”与状态行 VOL 正常渲染**（01:59:24）；面板本地 3000 已返回新按钮与版本。
+  - 物理音量键：sair 日志 `[KEY] 按键按下: code=114` → `音量键- -> 31`（homebrew 物理按键链路已打通，音量变化生效）。
+  - ⚠️ 02:00:16 之后设备 192.168.1.19 离线（ping/8080 均不可达），未能继续连续验证两次按键递减值（日志两次均显示 ->31，需确认是否 `sound_get_sys_volume` 读回有延迟或按键并发）；待设备重新上线后复核，并确认第二次按音量减是否正常递减。

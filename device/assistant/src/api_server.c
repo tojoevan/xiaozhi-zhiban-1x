@@ -28,6 +28,7 @@
 #include <unistd.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <time.h>
 
 #define TAG "IPC"
 
@@ -170,6 +171,41 @@ void api_server_write_config(void)
         use_limit_get_spans_csv(),
         use_limit_out_of_span() ? 0 : 1);
     write_file_atomic("/tmp/sair_config.json", buf, len);
+}
+
+static uint64_t vol_now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000u + ts.tv_nsec / 1000000u;
+}
+
+/* 通知屏幕 stub 显示音量条：/tmp/volume_osd 内容 "音量 单调时钟ms" */
+void volume_osd_notify(int vol)
+{
+    char buf[64];
+    int len = snprintf(buf, sizeof(buf), "%d %llu\n", vol, (unsigned long long)vol_now_ms());
+    const char *tmp = "/tmp/volume_osd.tmp";
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return;
+    if (write(fd, buf, len) != len) { close(fd); unlink(tmp); return; }
+    close(fd);
+    rename(tmp, "/tmp/volume_osd");
+}
+
+int volume_adjust(int delta)
+{
+    if (!g_app.mcp.sound_get_sys_volume || !g_app.mcp.sound_set_sys_volume)
+        return -1;
+    int cur = g_app.mcp.sound_get_sys_volume();
+    if (cur < 0) cur = 0;
+    int nv = cur + delta;
+    if (nv < 0) nv = 0;
+    if (nv > 40) nv = 40;
+    g_app.mcp.sound_set_sys_volume(nv);
+    volume_osd_notify(nv);
+    api_server_write_config();
+    return nv;
 }
 
 static int parse_json_str(const char *json, const char *key, char *out, int out_size)
@@ -466,6 +502,7 @@ void api_server_check_commands(void)
                 if (g_app.mcp.sound_set_sys_volume)
                 {
                     g_app.mcp.sound_set_sys_volume(val);
+                    volume_osd_notify(val);
                     PLOG_I(TAG, "volume=%d 已设置(原生音量)", val);
                     api_server_write_config();
                 }

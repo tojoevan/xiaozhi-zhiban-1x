@@ -23,10 +23,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <fcntl.h>
-#include <linux/input.h>
 #include "platform_power.h"
 #include "use_limit.h"
 #include "display_ctrl.h"
+#include "api_server.h"
 #include "reverse/applib_api.h"   /* get_config/set_config/sync_config (libapconfig) */
 
 /* 动态加载符号的宏，加载失败时输出警告日志 */
@@ -258,56 +258,6 @@ static int read_proc_int(const char *path, const char *key)
     return val;
 }
 
-static int inject_key_event(int key_code)
-{
-    int fd = open("/dev/input/event2", O_WRONLY | O_NONBLOCK);
-    if (fd < 0)
-    {
-        PLOG_W("MCP", "inject_key: 打开/dev/input/event2失败: %m");
-        return -1;
-    }
-    struct input_event ev;
-    memset(&ev, 0, sizeof(ev));
-    gettimeofday(&ev.time, NULL);
-    ev.type = EV_KEY;
-    ev.code = key_code;
-    ev.value = 1;
-    write(fd, &ev, sizeof(ev));
-    memset(&ev, 0, sizeof(ev));
-    gettimeofday(&ev.time, NULL);
-    ev.type = EV_SYN;
-    ev.code = SYN_REPORT;
-    ev.value = 0;
-    write(fd, &ev, sizeof(ev));
-    memset(&ev, 0, sizeof(ev));
-    gettimeofday(&ev.time, NULL);
-    ev.type = EV_KEY;
-    ev.code = key_code;
-    ev.value = 0;
-    write(fd, &ev, sizeof(ev));
-    memset(&ev, 0, sizeof(ev));
-    gettimeofday(&ev.time, NULL);
-    ev.type = EV_SYN;
-    ev.code = SYN_REPORT;
-    ev.value = 0;
-    write(fd, &ev, sizeof(ev));
-    close(fd);
-    return 0;
-}
-
-static int inject_key_repeat(int key_code, int count)
-{
-    for (int i = 0; i < count; i++)
-    {
-        if (inject_key_event(key_code) < 0)
-            return -1;
-        if (i < count - 1)
-            usleep(80000);
-    }
-    PLOG_I("MCP", "inject_key_repeat: code=%d count=%d", key_code, count);
-    return 0;
-}
-
 static int exec_tool(mcp_handler_t *mcp, const char *name, const char *args_json, size_t args_len, char *result, int result_size)
 {
     /* 获取设备状态：音量、亮度、充电状态、电池、CPU负载、内存 */
@@ -349,45 +299,28 @@ static int exec_tool(mcp_handler_t *mcp, const char *name, const char *args_json
 
     if (strcmp(name, "self.audio_speaker.volume_up") == 0)
     {
-        int vol = 0;
-        if (mcp->sound_get_sys_volume)
-            vol = mcp->sound_get_sys_volume();
-        int steps = (vol < 40) ? 2 : 0;
-        int ret = -1;
-        if (steps > 0)
-            ret = inject_key_repeat(INJECT_KEY_VOLUP, steps);
-        if (ret < 0 && mcp->sound_set_sys_volume && vol < 40)
+        /* 原生音量直接设置：此前注入 /dev/input/event2 的 115 键无效(写 evdev 不产生输入事件) */
+        int nv = volume_adjust(2);
+        if (nv < 0)
         {
-            mcp->sound_set_sys_volume(vol + 2);
-            PLOG_I("MCP", "volume_up: 按键注入失败, 后备sound_set %d->%d", vol, vol + 2);
+            snprintf(result, result_size, "volume up failed");
+            return 0;
         }
-        else
-        {
-            PLOG_I("MCP", "volume_up: 按键注入%d步 (vol=%d)", steps, vol);
-        }
-        snprintf(result, result_size, "volume up (%d->%d)", vol, vol < 40 ? vol + 2 : vol);
+        PLOG_I("MCP", "volume_up: 原生音量 -> %d", nv);
+        snprintf(result, result_size, "volume up (%d)", nv);
         return 0;
     }
 
     if (strcmp(name, "self.audio_speaker.volume_down") == 0)
     {
-        int vol = 0;
-        if (mcp->sound_get_sys_volume)
-            vol = mcp->sound_get_sys_volume();
-        int steps = (vol > 0) ? 2 : 0;
-        int ret = -1;
-        if (steps > 0)
-            ret = inject_key_repeat(INJECT_KEY_VOLDOWN, steps);
-        if (ret < 0 && mcp->sound_set_sys_volume && vol > 0)
+        int nv = volume_adjust(-2);
+        if (nv < 0)
         {
-            mcp->sound_set_sys_volume(vol - 2);
-            PLOG_I("MCP", "volume_down: 按键注入失败, 后备sound_set %d->%d", vol, vol - 2);
+            snprintf(result, result_size, "volume down failed");
+            return 0;
         }
-        else
-        {
-            PLOG_I("MCP", "volume_down: 按键注入%d步 (vol=%d)", steps, vol);
-        }
-        snprintf(result, result_size, "volume down (%d->%d)", vol, vol > 0 ? vol - 2 : vol);
+        PLOG_I("MCP", "volume_down: 原生音量 -> %d", nv);
+        snprintf(result, result_size, "volume down (%d)", nv);
         return 0;
     }
 

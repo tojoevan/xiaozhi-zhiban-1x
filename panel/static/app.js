@@ -1576,6 +1576,24 @@ async function volSave() {
     else toast('音量设置失败: ' + (r.error || ''), 'error');
 }
 
+/* 面板 −/+ 按钮：步进 1（0-40），立即保存 */
+async function volStep(delta) {
+    if (!S.wl.connected) return;
+    var s = $('volSlider');
+    var cur = parseInt(s.value, 10);
+    if (isNaN(cur)) cur = 20;
+    var v = Math.max(0, Math.min(40, cur + delta));
+    if (v === cur) return;
+    s.value = v;
+    volOnInput();
+    var r = await api('/api/assistant/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ volume: v }),
+    });
+    if (!(r.ok || !r.error)) toast('音量设置失败: ' + (r.error || ''), 'error');
+}
+
 /* 低频同步音量滑条(语音 volume_up/down 或设备物理按键改过) */
 async function refreshVolumeOnly() {
     if (!S.wl.connected) return;
@@ -1721,7 +1739,7 @@ async function refreshStatus() {
         /* 2026-12-13: 电量/插件详情降到 30s。原来每次 5s 刷新都会连带 refreshPlugins(),
            设备端每个请求 fork 一个子进程 + 读 /proc, 在只剩 1~2MB 空闲内存时太贵。 */
         if (S._tick % 6 === 1) refreshBatteryDetail();
-        if (S._tick % 6 === 0) refreshVolumeOnly(); /* 30s 拉一次音量(语音调音量后同步) */
+        if (S._tick % 2 === 0) refreshVolumeOnly(); /* 10s 拉一次音量(物理键/语音调音量后同步) */
         if (S._tick % 6 === 3) refreshBacklight();  /* 30s 错峰拉一次背光(外部修改后同步) */
         /* 内存探针: 只在设备管理页签可见时拉, 60s 一次(探针本身就是 60s 才写一行) */
         if (S.tab === 'device' && S._tick % 12 === 5) refreshMemProbe();
