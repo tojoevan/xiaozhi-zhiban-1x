@@ -40,8 +40,8 @@
 
 ## 未验证 / 待办
 
-1. **未用听觉确认出声**（触发时用户不在设备旁）；播放器与提示音同一链路，链路可信但需人听一次。
+1. **已听觉确认出声**（2026-12-15 22:06，joevan 在设备旁）：能听到电台人声，**偶有卡顿**，大部分正常。停播后 music_player RSS 回落；ping 源 14ms/0 丢包、top 空闲 66%（CPU 不是瓶颈），卡顿疑为流端 chunked 抖动或播放器缓冲偏小，待定位。
 2. 电台外放时 ASR 无 AEC，可能被电台人声触发唤醒（正常空闲态未做抑制）。
-3. 目前只能经 `/tmp/sair_cmd.json`（devsh）触发；**xwebd 与面板尚未加路由**，若要在面板点播，需在 xwebd 加 `POST /api/assistant/media/play|stop` 与面板电台列表。
+3. **面板入口已加（xwebd 1.6.3 + 面板「助手管理」页「电台 / 点播」卡）**：`POST /api/assistant/media/play`（body `{"url":"http://..."}`，xwebd 校验 http(s) 前缀并补 `live://`）、`POST /api/assistant/media/stop`；面板经 `/api/assistant/media/play|stop` 代理，电台列表在 `panel/static/app.js` 的 `RADIO_STATIONS`（换台只改这里）。实测播放/停止/非法 URL 400 与面板代理均通过。
 4. 流地址由蜻蜓 FM 托管、频道 5056 不可控，建议做成可配置 URL 列表，换台只改列表。
 5. 版本号：build.sh 会自动 patch+1（写入 `.version`），本轮 4.1.10 构建进位成 **4.2.0**。
