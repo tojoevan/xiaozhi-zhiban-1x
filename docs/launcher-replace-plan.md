@@ -395,3 +395,16 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - **原因**：`launcher_stub.c status_sair()` 取日志中最后一条 `[STATE] <词>:` 行；sair 在进入 Listening 后紧接着打印 `[STATE] DEBUG: precache排空完成, 发送了11帧`，被当成状态名。
 - **修复**：只接受状态机 7 个状态名 STARTING/ACTIVATING/IDLE/CONNECTING/LISTENING/SPEAKING/CLEANING，其余（DEBUG 等）跳过。
 - **实测**：部署后注入 0x39 → 日志 `[STATE] Listening` + `[STATE] DEBUG: precache排空完成`，抓 fb 双页预览状态行显示 `STATE:LISTENING`（不再出现 DEBUG）。
+
+---
+
+## 17. 顶部触摸键唤醒补“我在呢”语音提示（2026-12-16 02:50–02:58，实测；sair 4.2.6）
+
+- **现象**：语音唤醒「智伴智伴」后小智会回“我在呢！”；顶部触摸键唤醒后进入 Listening 但没有提示语音。
+- **原因**：小智协议在唤醒后需发送 `{"type":"listen","state":"detect","text":"<唤醒词>"}`，服务端才会回问候 TTS。语音唤醒时预缓存里的唤醒词音频被当作 STT 文本上传（日志 `STT text='智伴智伴'`）触发了回复；触摸唤醒没有语音输入，而 sair 此前从未发送 detect 消息，因此静默。
+- **改动**（sair 4.2.6）：
+  - `protocol_handler.c/h` 新增 `protocol_handler_send_wake_word_detected(proto, wake_word)`（listen/state=detect/text）。
+  - `app_context.h` 新增 `session_wake_type`；`process_pending_wakeup` 记录 `pending_wakeup_type`（0=语音/API，1=顶部触摸键）。
+  - 收到服务端 hello 后、转入 Listening 之前：仅 `session_wake_type==1` 时发送 detect（text=`智伴智伴`），语音唤醒不重复发，避免双回复。
+- **实测**：注入 0x39（Idle）→ 日志 `发送唤醒检测: text=智伴智伴` → `TTS sentence_start: text='我在呢！'` / `'有什么我可以帮你的吗？'` → 播完回 Listening；再次注入 0x39 → `当前 Listening, 关闭会话` → Cleaning → Idle 正常。`status version=4.2.6`。
+- 附：设备上注入 0x39 的 mq_open 系统调用要用队列名 `sair_mq`（内核会自己加 `/`，传 `/sair_mq` 返回 EACCES）；本次测试工具已删。

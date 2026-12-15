@@ -68,6 +68,7 @@ typedef struct app_context_t {
     volatile int pending_vol_down;
     volatile int pending_wakeup;
     volatile int pending_wakeup_type;
+    volatile int session_wake_type;   /* 本会话唤醒来源: 0=语音/API, 1=顶部触摸键 */
     volatile int pending_cleaning_done;
     int running;
     char client_id[64];

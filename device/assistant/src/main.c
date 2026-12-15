@@ -1197,6 +1197,13 @@ static void on_proto_json(const char *json, size_t len, void *user_data)
             audio_recorder_module_set_proto(&app->recorder_mod, &app->proto);
         }
 
+        /* 顶部触摸键唤醒无用户语音，需显式发 detect 让服务端回“我在/你好”提示；
+         * 语音唤醒靠预缓存里的唤醒词音频即可触发回复，无需重复发送 */
+        if (app->session_wake_type == 1)
+        {
+            protocol_handler_send_wake_word_detected(&app->proto, "智伴智伴");
+        }
+
         state_machine_transition(&app->sm, kStateListening);
     }
     else if (strcmp(type_str, "tts") == 0)
@@ -2363,6 +2370,7 @@ static void process_pending_wakeup(app_context_t *app)
         return;
     }
     app->pending_wakeup = 0;
+    app->session_wake_type = app->pending_wakeup_type;
 
     xiaozhi_state_t state = state_machine_get_state(&app->sm);
     PLOG_I("WAKEUP", "在 %s 状态处理唤醒, type=%d",
