@@ -1762,3 +1762,12 @@ body {
 /* ---- 设备管理 · 背景图片卡 (2026-12-16) ---- */
 .bg-preview-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .bg-preview { width: 100%; max-width: 480px; aspect-ratio: 5 / 3; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border-color); background: #0a0a0a; }
+
+/* ---- 自定义控制台布局 (2026-12-16): 卡片垂直间隔 + 区域配色行 ---- */
+#tabCustom .panel-page-inner { display: flex; flex-direction: column; gap: 16px; }
+#tabCustom .panel-page-inner > .lab-hint { margin: 0 2px; }
+.theme-zones { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.zone-row { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-secondary); }
+.zone-row .zone-name { width: 92px; font-weight: 600; font-size: 13px; }
+.zone-row label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+.theme-global-row { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }

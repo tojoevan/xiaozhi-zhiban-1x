@@ -461,3 +461,17 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - 顶部页签在「设备管理」后新增 `自定义控制台`（`tabCustom`），将原设备管理中的「背景图片」（`backgroundCard`）、「文字配色与字号」（`themeCard`）两张配置卡迁入新页签。
 - 设备管理保留进程管理/文件管理卡、SD 卡文件管理（`sdcardCard`）与内存探针（`memProbeCard`）。
 - `switchTab` 顶部 tabs 列表加入 `custom`；切到自定义控制台时刷新背景与配色回显，切到设备管理只刷新 SD 卡与内存探针；`app.js v81`。
+
+---
+
+## 22. 「自定义控制台」间距优化 + 按区域自定义颜色/字号/阴影（2026-12-16 21:57–22:02，实测）
+
+- **面板布局**（`style.css v54` / `index.html` / `app.js v82`）：
+  - `#tabCustom .panel-page-inner` 改纵向 flex，`gap:16px`，卡片与提示行统一垂直间隔；`.theme-zones` 行间 8px。
+  - 原「文字配色与字号」卡改为「界面元素自定义」：7 个区域行（时钟/日期/状态行/语音字幕/DIALOGUE/等待提示/页脚），每行可配置 **颜色、字号、是否阴影** 三项；底部全局阴影颜色。行由 `THEME_ZONES` 动态生成，默认→保存→回显闭环。
+  - ASCII 区域字号为 5×7 字模倍率 1–8（显示对应像素高度）；语音字幕为 16/24/32/42px。
+- **theme.txt 新格式**（仍兼容旧 `fg` / `shadow` / `subsize`）：
+  - 全局 `shadow R G B`；各区域 `key_color R G B`、`key_scale N`、`key_shadow 0|1`，key ∈ clock/date/status/sub/label/wait/foot。
+  - 缺省颜色保持原默认（日期/标签/等待/页脚仍随背景图是否存在取亮/暗两套默认色）；未配置 `key_shadow` 时默认跟随背景图（有背景图才加阴影）；`key_color` 缺省时若配置了旧 `fg` 仍沿用 `fg`。
+- **launcher-stub**：`zone_color/zone_scale/zone_shadow` + `g_draw_shadow` 按区域控制阴影绘制（`fb_ascii`/`fb_glyph_n`/`fb_subtitle` 统一看该开关），各区域用自己字号计算居中宽度与字幕行数/行高；音量 OSD 维持原样。
+- **实测**：写入测试主题（时钟 4 倍橙色带阴影、日期/状态 1 倍绿/白无阴影、字幕 32px、DIALOGUE 红 2 倍、页脚绿 3 倍带蓝影）→ 日志 `theme loaded fg=-1 sh=31 sub=32 clock=4/1` + `gb font loaded px=32` → 抓 fb0 各区域分别生效；已恢复用户原主题（`fg 255 255 255` / `shadow 92 92 92`）并清理测试文件。

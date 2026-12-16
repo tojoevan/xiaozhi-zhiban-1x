@@ -227,6 +227,7 @@ static void fb_rect(int x, int y, int w, int h, uint16_t color)
 
 static int bg_active(void);
 static uint16_t g_shadow_col = 0x0000; /* 文字阴影色，可由 SD 卡 theme.txt 配置 */
+static int g_draw_shadow = 0; /* 当前绘制区域是否加阴影（按区域配置） */
 
 static void fb_ascii_glyph(const struct glyph *g, int x, int y, int scale, uint16_t color)
 {
@@ -254,8 +255,7 @@ static void fb_ascii(int x, int y, int scale, uint16_t color, const char *s)
             if (g_font[i].c == ch) { g = &g_font[i]; break; }
         }
         if (g) {
-            /* 有背景图时加 1-2px 黑色阴影，保证亮色背景上可读 */
-            if (bg_active()) {
+            if (g_draw_shadow) {
                 int so = (scale >= 4) ? 2 : 1;
                 fb_ascii_glyph(g, x + so, y + so, scale, g_shadow_col);
             }
@@ -293,7 +293,7 @@ static void fb_glyph_n_draw(int x, int y, uint16_t color, const uint8_t *b, int 
 
 static void fb_glyph_n(int x, int y, uint16_t color, const uint8_t *b, int px)
 {
-    if (bg_active()) {
+    if (g_draw_shadow) {
         int so = (px >= 32) ? 2 : 1;
         fb_glyph_n_draw(x + so, y + so, g_shadow_col, b, px);
     }
@@ -625,14 +625,35 @@ static void bg_render(void)
     }
 }
 
-/* ---- 文字配色 /mnt/card/background/theme.txt ----
- * 行格式：`fg R G B`、`shadow R G B`（0-255）。文件不存在/缺项时用各元素默认色。
- * 每秒读取文件内容比对（文件很小），变化即生效。 */
+/* ---- 主题配置 /mnt/card/background/theme.txt ----
+ * 每行一条：全局 `shadow R G B`（阴影色）；各区域 `key_color R G B`、`key_scale N`（字号）、
+ * `key_shadow 0|1`（是否加阴影）。key ∈ clock/date/status/sub/label/wait/foot。
+ * 兼容旧键：`fg R G B`（未单独配色的区域用它）、`subsize N`（=sub_scale，px）。
+ * 缺失项用内置默认；每秒读内容比对，变化即生效。 */
 #define THEME_PATH BG_DIR "/theme.txt"
-#define SUB_PX_DEFAULT 42 /* 与时钟字号一致（时钟 7x6=42px） */
+#define SUB_PX_DEFAULT 42
+enum { Z_CLOCK, Z_DATE, Z_STATUS, Z_SUB, Z_LABEL, Z_WAIT, Z_FOOT, Z_COUNT };
+struct zone_cfg {
+    const char *key;
+    uint16_t def_no_bg, def_bg;
+    int def_scale;
+    uint16_t color;
+    int has_color;
+    int scale;
+    int has_scale;
+    int shadow; /* -1=跟随背景图（有背景图时加阴影） */
+};
+static struct zone_cfg g_zone[Z_COUNT] = {
+    {"clock",  0x07FF, 0x07FF, 6},
+    {"date",   0x8C71, 0xD69A, 2},
+    {"status", 0xBDF7, 0xBDF7, 2},
+    {"sub",    0xFFFF, 0xFFFF, 42},
+    {"label",  0x4A69, 0xBDF7, 1},
+    {"wait",   0x4A69, 0xBDF7, 2},
+    {"foot",   0x4208, 0x8C71, 2},
+};
 static int g_theme_fg = -1;
-static int g_sub_px = SUB_PX_DEFAULT;
-static char g_theme_raw[384];
+static char g_theme_raw[1024];
 
 static uint16_t rgb565(int r, int g, int b)
 {
@@ -647,9 +668,37 @@ static int parse_rgb(const char *line, const char *key, int *r, int *g, int *b)
            *r >= 0 && *r <= 255 && *g >= 0 && *g <= 255 && *b >= 0 && *b <= 255;
 }
 
+static uint16_t zone_color(int z)
+{
+    if (g_zone[z].has_color) return g_zone[z].color;
+    if (g_theme_fg >= 0) return (uint16_t)g_theme_fg;
+    return bg_active() ? g_zone[z].def_bg : g_zone[z].def_no_bg;
+}
+
+static int zone_scale(int z)
+{
+    return g_zone[z].has_scale ? g_zone[z].scale : g_zone[z].def_scale;
+}
+
+static int zone_shadow(int z)
+{
+    return g_zone[z].shadow >= 0 ? g_zone[z].shadow : (bg_active() ? 1 : 0);
+}
+
+static void theme_reset(void)
+{
+    g_theme_fg = -1;
+    g_shadow_col = 0x0000;
+    for (int i = 0; i < Z_COUNT; i++) {
+        g_zone[i].has_color = 0;
+        g_zone[i].has_scale = 0;
+        g_zone[i].shadow = -1;
+    }
+}
+
 static void theme_reload_if_changed(void)
 {
-    char buf[384];
+    char buf[1024];
     int n = 0;
     int fd = open(THEME_PATH, O_RDONLY);
     if (fd >= 0) {
@@ -661,27 +710,52 @@ static void theme_reload_if_changed(void)
     if (strcmp(buf, g_theme_raw) == 0) return;
     memcpy(g_theme_raw, buf, (size_t)n + 1);
 
-    int fg = -1, sh = -1, spx = SUB_PX_DEFAULT;
+    theme_reset();
+    int sh = -1;
     char *line = buf;
     while (line && *line) {
         char *nl = strchr(line, '\n');
         if (nl) *nl = 0;
-        int r, g, b, v;
-        if (parse_rgb(line, "fg ", &r, &g, &b)) fg = rgb565(r, g, b);
-        else if (parse_rgb(line, "shadow ", &r, &g, &b)) sh = rgb565(r, g, b);
-        else if (sscanf(line, "subsize %d", &v) == 1 && v >= 16 && v <= 64) spx = v;
+        if (line[0] && line[0] != '#') {
+            int r, g, b, v;
+            if (parse_rgb(line, "fg ", &r, &g, &b)) g_theme_fg = rgb565(r, g, b);
+            else if (parse_rgb(line, "shadow ", &r, &g, &b)) sh = rgb565(r, g, b);
+            else if (sscanf(line, "subsize %d", &v) == 1 && v >= 16 && v <= 64) {
+                g_zone[Z_SUB].has_scale = 1;
+                g_zone[Z_SUB].scale = v;
+            } else {
+                for (int i = 0; i < Z_COUNT; i++) {
+                    char k[32];
+                    int m;
+                    snprintf(k, sizeof(k), "%s_color", g_zone[i].key);
+                    if (parse_rgb(line, k, &r, &g, &b)) {
+                        g_zone[i].has_color = 1;
+                        g_zone[i].color = rgb565(r, g, b);
+                        break;
+                    }
+                    snprintf(k, sizeof(k), "%s_scale", g_zone[i].key);
+                    m = (int)strlen(k);
+                    if (strncmp(line, k, (size_t)m) == 0 && sscanf(line + m, "%d", &v) == 1) {
+                        int lo = (i == Z_SUB) ? 16 : 1, hi = (i == Z_SUB) ? 64 : 8;
+                        if (v >= lo && v <= hi) {
+                            g_zone[i].has_scale = 1;
+                            g_zone[i].scale = v;
+                        }
+                        break;
+                    }
+                    snprintf(k, sizeof(k), "%s_shadow", g_zone[i].key);
+                    m = (int)strlen(k);
+                    if (strncmp(line, k, (size_t)m) == 0 && sscanf(line + m, "%d", &v) == 1) {
+                        g_zone[i].shadow = v ? 1 : 0;
+                        break;
+                    }
+                }
+            }
+        }
         line = nl ? nl + 1 : NULL;
     }
-    g_theme_fg = fg;
-    g_sub_px = spx;
     g_shadow_col = (uint16_t)(sh >= 0 ? sh : 0x0000);
-    logmsg("theme loaded fg=%d shadow=%d subsize=%d", fg, sh, spx);
-}
-
-/* 有配置则用配置色，否则用各元素默认色 */
-static uint16_t tc(uint16_t def)
-{
-    return (uint16_t)(g_theme_fg >= 0 ? g_theme_fg : def);
+    logmsg("theme loaded fg=%d sh=%d sub=%d clock=%d/%d", g_theme_fg, sh, zone_scale(Z_SUB), zone_scale(Z_CLOCK), zone_shadow(Z_CLOCK));
 }
 
 static void draw_ui(void)
@@ -714,52 +788,67 @@ static void draw_ui(void)
 
     bg_reload_if_changed();
     theme_reload_if_changed();
-    gb_ensure(g_sub_px);
+    gb_ensure(zone_scale(Z_SUB));
     bg_render();
 
     time_t now = time(NULL);
     struct tm tmv;
     localtime_r(&now, &tmv);
     char line[128];
+    int sc = zone_scale(Z_CLOCK);
     snprintf(line, sizeof(line), "%02d:%02d:%02d", tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
-    int tw = (int)strlen(line) * 6 * 6 - 6;
-    fb_ascii((UI_W - tw) / 2, 36, 6, tc(0x07FF), line);
+    int tw = (int)strlen(line) * 6 * sc - sc;
+    g_draw_shadow = zone_shadow(Z_CLOCK);
+    fb_ascii((UI_W - tw) / 2, 36, sc, zone_color(Z_CLOCK), line);
 
+    int ds = zone_scale(Z_DATE);
     snprintf(line, sizeof(line), "%04d-%02d-%02d", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday);
-    int dw = (int)strlen(line) * 6 * 2 - 2;
-    fb_ascii((UI_W - dw) / 2, 100, 2, tc(bg_active() ? 0xD69A : 0x8C71), line);
+    int dw = (int)strlen(line) * 6 * ds - ds;
+    g_draw_shadow = zone_shadow(Z_DATE);
+    fb_ascii((UI_W - dw) / 2, 100, ds, zone_color(Z_DATE), line);
 
     char wifi[24], bat[24], vlab[16], st[36];
     status_wifi(wifi, sizeof(wifi));
     status_battery(bat, sizeof(bat));
     status_volume(vlab, sizeof(vlab));
     status_sair(st, sizeof(st));
+    int ss = zone_scale(Z_STATUS);
     snprintf(line, sizeof(line), "%s  %s  %s  %s", wifi, bat, vlab, st);
-    int sw = (int)strlen(line) * 6 * 2 - 2;
-    fb_ascii((UI_W - sw) / 2, 128, 2, tc(0xBDF7), line);
+    int sw = (int)strlen(line) * 6 * ss - ss;
+    g_draw_shadow = zone_shadow(Z_STATUS);
+    fb_ascii((UI_W - sw) / 2, 128, ss, zone_color(Z_STATUS), line);
 
     fb_rect(40, 164, UI_W - 80, 2, 0x2945);
 
     const char *lab = "DIALOGUE";
-    int lw = (int)strlen(lab) * 6 * 1 - 1;
-    fb_ascii((UI_W - lw) / 2, 180, 1, tc(bg_active() ? 0xBDF7 : 0x4A69), lab);
+    int ls = zone_scale(Z_LABEL);
+    int lw = (int)strlen(lab) * 6 * ls - ls;
+    g_draw_shadow = zone_shadow(Z_LABEL);
+    fb_ascii((UI_W - lw) / 2, 180, ls, zone_color(Z_LABEL), lab);
 
     if (sub[0]) {
-        int lh = sub_line_h(g_sub_px);
+        int px = zone_scale(Z_SUB);
+        int lh = sub_line_h(px);
         int max_lines = (440 - 216) / lh;
         if (max_lines < 1) max_lines = 1;
-        fb_subtitle(40, 216, UI_W - 80, max_lines, tc(0xFFFF), g_sub_px, sub);
+        g_draw_shadow = zone_shadow(Z_SUB);
+        fb_subtitle(40, 216, UI_W - 80, max_lines, zone_color(Z_SUB), px, sub);
     } else {
         const char *empty = "WAITING FOR VOICE";
-        int ew = (int)strlen(empty) * 6 * 2 - 2;
-        fb_ascii((UI_W - ew) / 2, 280, 2, tc(bg_active() ? 0xBDF7 : 0x4A69), empty);
+        int ws = zone_scale(Z_WAIT);
+        int ew = (int)strlen(empty) * 6 * ws - ws;
+        g_draw_shadow = zone_shadow(Z_WAIT);
+        fb_ascii((UI_W - ew) / 2, 280, ws, zone_color(Z_WAIT), empty);
     }
 
     const char *foot = "ZHIBAN 1X";
-    int fw = (int)strlen(foot) * 6 * 2 - 2;
-    fb_ascii((UI_W - fw) / 2, 446, 2, tc(bg_active() ? 0x8C71 : 0x4208), foot);
+    int fs = zone_scale(Z_FOOT);
+    int fw = (int)strlen(foot) * 6 * fs - fs;
+    g_draw_shadow = zone_shadow(Z_FOOT);
+    fb_ascii((UI_W - fw) / 2, 446, fs, zone_color(Z_FOOT), foot);
 
     /* 音量 OSD（物理音量键/面板/语音调音量后显示约 2 秒） */
+    g_draw_shadow = bg_active() ? 1 : 0;
     if (g_osd_active && g_osd_vol >= 0) {
         int bx = 300, by = 152, bw = 200, bh = 132;
         fb_rect(bx, by, bw, bh, 0x10A2);
@@ -829,7 +918,7 @@ int main(int argc, char **argv)
     signal(SIGPIPE, SIG_IGN);
 
     bg_mkdir_if_card();
-    gb_ensure(g_sub_px);
+    gb_ensure(zone_scale(Z_SUB));
     g_sub[0] = 0;
     vol_osd_poll();
     draw_ui();
