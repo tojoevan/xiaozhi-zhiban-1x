@@ -487,3 +487,15 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - 等待提示 `Z_WAIT` 字号改为像素字号（16–64，默认 32），与其他 px 区域一样用 SD 卡字库；`gb_ensure` 按当前显示内容加载 `sub` 或 `wait` 对应字号字库（启动时加载 wait）。
 - **面板**（`app.js v83`）：等待提示行字号选项改为 16/24/32/42px（与字幕一致），说明文字同步。
 - **实测**：部署后抓 fb0 预览：空闲状态下居中显示「点按顶部触摸或智伴智伴语音唤醒」（32px、白色、带阴影，与当前主题配色一致）；设备原 theme.txt 中 `wait_scale 2` 已改为 `32`（旧值不在新范围内会自动回退默认 32）。日志 `gb font loaded px=32`、`theme loaded ... sub=42 clock=6/1`。
+
+---
+
+## 24. 音量弹窗文字字号/颜色/阴影可配置（2026-12-16 22:16–22:28，实测）
+
+- **需求**：音量 OSD 弹窗内文字（VOLUME 标签、音量数字）的字号、颜色、阴影纳入自定义控制台配置。
+- **theme.txt 新增区域 `osd`**（key ∈ clock/date/status/sub/label/wait/foot/**osd**）：
+  - `osd_color R G B`（默认 #ffffff）、`osd_scale N`（ASCII 倍率 1–8，默认 4）、`osd_shadow 0|1`（默认 0，弹窗自带深色底板不默认加阴影）。
+  - 颜色仍可被旧全局 `fg` 兜底；阴影颜色用全局 `shadow`。
+- **launcher-stub**：枚举加 `Z_OSD`；`zone_shadow` 对 OSD 未配置时返回 0；OSD 数字按 `os` 倍率垂直居中（`by+28+(56-7*os)/2`），VOLUME 标签倍率 `ls=clamp(os/3,1,2)`；二者统一 `zone_color(Z_OSD)`、`g_draw_shadow=zone_shadow(Z_OSD)`。进度条/边框保持原样。
+- **面板**（`app.js v84`）：`THEME_ZONES` 增「音量弹窗」行（颜色/字号 1–8/阴影），`defShadow:false` 让未配置时默认不勾选、回显与设备一致。
+- **实测**：上传 `osd_color 255 136 0 / osd_scale 6 / osd_shadow 1` + `shadow 0 0 255` → 写入未来单调时间戳到 `/tmp/volume_osd` 触发 OSD → 抓 fb0：白色主界面配蓝影、OSD 数字 42px 橙色带蓝影、VOLUME 标签 2 倍橙色，config 生效；恢复用户原 theme.txt（`shadow 6 127 8` 等）并清掉测试 OSD 时间戳。注意：OSD 仅显示 2 秒，测试时用 `printf '%d %d\n' 28 <uptime_ms+60000> > /tmp/volume_osd` 延长显示；测试完写 `<vol> 0` 以立即关闭。

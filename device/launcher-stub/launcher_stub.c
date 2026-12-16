@@ -647,12 +647,12 @@ static void bg_render(void)
 
 /* ---- 主题配置 /mnt/card/background/theme.txt ----
  * 每行一条：全局 `shadow R G B`（阴影色）；各区域 `key_color R G B`、`key_scale N`（字号）、
- * `key_shadow 0|1`（是否加阴影）。key ∈ clock/date/status/sub/label/wait/foot。
+ * `key_shadow 0|1`（是否加阴影）。key ∈ clock/date/status/sub/label/wait/foot/osd。
  * 兼容旧键：`fg R G B`（未单独配色的区域用它）、`subsize N`（=sub_scale，px）。
  * 缺失项用内置默认；每秒读内容比对，变化即生效。 */
 #define THEME_PATH BG_DIR "/theme.txt"
 #define SUB_PX_DEFAULT 42
-enum { Z_CLOCK, Z_DATE, Z_STATUS, Z_SUB, Z_LABEL, Z_WAIT, Z_FOOT, Z_COUNT };
+enum { Z_CLOCK, Z_DATE, Z_STATUS, Z_SUB, Z_LABEL, Z_WAIT, Z_FOOT, Z_OSD, Z_COUNT };
 struct zone_cfg {
     const char *key;
     uint16_t def_no_bg, def_bg;
@@ -671,6 +671,7 @@ static struct zone_cfg g_zone[Z_COUNT] = {
     {"label",  0x4A69, 0xBDF7, 1},
     {"wait",   0x4A69, 0xBDF7, 32},
     {"foot",   0x4208, 0x8C71, 2},
+    {"osd",    0xFFFF, 0xFFFF, 4},
 };
 static int g_theme_fg = -1;
 static char g_theme_raw[1024];
@@ -702,7 +703,9 @@ static int zone_scale(int z)
 
 static int zone_shadow(int z)
 {
-    return g_zone[z].shadow >= 0 ? g_zone[z].shadow : (bg_active() ? 1 : 0);
+    if (g_zone[z].shadow >= 0) return g_zone[z].shadow;
+    if (z == Z_OSD) return 0; /* 音量弹窗自带深色底板，默认无阴影 */
+    return bg_active() ? 1 : 0;
 }
 
 static void theme_reset(void)
@@ -867,7 +870,6 @@ static void draw_ui(void)
     fb_ascii((UI_W - fw) / 2, 446, fs, zone_color(Z_FOOT), foot);
 
     /* 音量 OSD（物理音量键/面板/语音调音量后显示约 2 秒） */
-    g_draw_shadow = bg_active() ? 1 : 0;
     if (g_osd_active && g_osd_vol >= 0) {
         int bx = 300, by = 152, bw = 200, bh = 132;
         fb_rect(bx, by, bw, bh, 0x10A2);
@@ -876,13 +878,20 @@ static void draw_ui(void)
         fb_rect(bx, by, 2, bh, 0x5AEB);
         fb_rect(bx + bw - 2, by, 2, bh, 0x5AEB);
 
+        int os = zone_scale(Z_OSD);
+        uint16_t oc = zone_color(Z_OSD);
+        int ls = os / 3;
+        if (ls < 1) ls = 1;
+        if (ls > 2) ls = 2;
+        g_draw_shadow = zone_shadow(Z_OSD);
         const char *vl = "VOLUME";
-        int vlw = (int)strlen(vl) * 6 * 1 - 1;
-        fb_ascii(bx + (bw - vlw) / 2, by + 10, 1, 0x8C71, vl);
+        int vlw = (int)strlen(vl) * 6 * ls - ls;
+        fb_ascii(bx + (bw - vlw) / 2, by + 8, ls, oc, vl);
 
         snprintf(line, sizeof(line), "%d", g_osd_vol);
-        int vw = (int)strlen(line) * 6 * 4 - 4;
-        fb_ascii(bx + (bw - vw) / 2, by + 28, 4, 0xFFFF, line);
+        int vw = (int)strlen(line) * 6 * os - os;
+        int ny = by + 28 + (56 - 7 * os) / 2;
+        fb_ascii(bx + (bw - vw) / 2, ny, os, oc, line);
 
         int bar_x = bx + 24, bar_w = bw - 48, bar_y = by + 102, bar_h = 8;
         fb_rect(bar_x, bar_y, bar_w, bar_h, 0x2945);

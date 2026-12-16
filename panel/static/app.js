@@ -3816,7 +3816,8 @@ var THEME_ZONES = [
     { k: 'sub',    name: '语音字幕',  ascii: false, defScale: 42, defColor: '#ffffff' },
     { k: 'label',  name: 'DIALOGUE',  ascii: true,  defScale: 1,  defColor: '#4a4d4a' },
     { k: 'wait',   name: '等待提示',  ascii: false, defScale: 32, defColor: '#bdbdbd' },
-    { k: 'foot',   name: '页脚',      ascii: true,  defScale: 2,  defColor: '#424142' }
+    { k: 'foot',   name: '页脚',      ascii: true,  defScale: 2,  defColor: '#424142' },
+    { k: 'osd',    name: '音量弹窗',  ascii: true,  defScale: 4,  defColor: '#ffffff', defShadow: false }
 ];
 
 function hexToRgb(hex) {
@@ -3847,7 +3848,7 @@ function ensureThemeRows() {
             '<span class="zone-name">' + z.name + '</span>' +
             '<label>颜色 <input type="color" id="z_' + z.k + '_color" value="' + z.defColor + '" onchange="previewTheme()"></label>' +
             '<label>字号 <select id="z_' + z.k + '_scale" onchange="previewTheme()">' + zoneScaleOptions(z) + '</select></label>' +
-            '<label><input type="checkbox" id="z_' + z.k + '_shadow" checked onchange="previewTheme()"> 阴影</label>' +
+            '<label><input type="checkbox" id="z_' + z.k + '_shadow"' + (z.defShadow === false ? '' : ' checked') + ' onchange="previewTheme()"> 阴影</label>' +
             '</div>';
     }).join('');
     THEME_ZONES.forEach(function(z) { $('z_' + z.k + '_scale').value = String(z.defScale); });
@@ -3862,7 +3863,7 @@ function themeDefaults(fgHex) {
     THEME_ZONES.forEach(function(z) {
         $('z_' + z.k + '_color').value = fgHex || z.defColor;
         $('z_' + z.k + '_scale').value = String(z.defScale);
-        $('z_' + z.k + '_shadow').checked = true;
+        $('z_' + z.k + '_shadow').checked = z.defShadow !== false;
     });
 }
 
@@ -3907,7 +3908,7 @@ async function refreshTheme() {
             var opts = Array.prototype.map.call($('z_' + z.k + '_scale').options, function(o) { return o.value; });
             $('z_' + z.k + '_scale').value = opts.indexOf(sc) >= 0 ? sc : String(z.defScale);
             var shv = cfg[z.k + '_shadow'];
-            $('z_' + z.k + '_shadow').checked = (shv === undefined) ? true : (shv !== '0');
+            $('z_' + z.k + '_shadow').checked = (shv === undefined) ? (z.defShadow !== false) : (shv !== '0');
         });
         st.textContent = '已配置 · SD卡 ' + THEME_PATH;
     } catch (e) {
