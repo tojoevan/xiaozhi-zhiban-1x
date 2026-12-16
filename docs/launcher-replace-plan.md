@@ -535,3 +535,21 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - **launcher-stub**：`g_line_color/g_line_thick/g_line_w` 全局 + theme_reset 重置；`theme_reload_if_changed()` 解析三键；绘制改 `fb_rect((UI_W-g_line_w)/2, 164+(2-g_line_thick)/2, g_line_w, g_line_thick, g_line_color)`（居中，垂直中心保持 165）。已部署 md5 一致。
 - **面板**（`app.js v88`）：themeZones 下方新增「分隔线」行（颜色取色器 + 高度 number 1–20 + 宽度 number 40–800）；refreshTheme 回显（`line_color` 经 `_color` 分支进 cfg，`line_width/line_thick` 加入整数键白名单）；saveTheme 校验范围后写 `line_color/line_thick/line_width`；themeDefaults 重置默认；randomTheme 同步随机线色。
 - **实测**：写入 `line_color 255 0 0 / line_thick 6 / line_width 300` → 抓 fb0 统计红色像素 1800 个、x 250–549（300px 居中）、y 162–167（6px 高）；随后恢复用户原主题（623B，`shadow 117 65 17` 等）。
+
+---
+
+## 29. 待机（屏保 + 熄屏）可配置（2026-12-16 23:03–23:14，实测）
+
+- **需求**：新增待机能力——无操作先屏保、再熄屏；面板「自定义控制台」新增待机设置卡片。
+- **standby.txt**（`/mnt/card/background/standby.txt`，每秒内容比对热加载）：
+  - `mode 0|1|2|3`：0=关闭待机，1=仅屏保，2=先屏保再熄屏（默认），3=仅熄屏；
+  - `standby_min N`：无操作进入待机分钟（默认 1，1–120）；
+  - `screenoff_min N`：屏保后再熄屏分钟（默认 5，1–120，仅 mode=2）。
+  - 文件不存在 = 默认 mode=2 / 1 / 5。
+- **launcher-stub**：
+  - 活动检测（`ui_thread`，1s 周期）：字幕变化、`STATE` 变化、非 IDLE 状态（对话中）、音量 OSD 变化（vchg）→ 重置 `last_act` 并唤醒（`standby_state=0`）。
+  - 屏保（state=1）：`draw_saver()` 清空页为黑底，居中显示 12 倍大时钟（`HH:MM`，0x8C71）、2 倍日期（0x630C）、底部 1 倍提示 `TOUCH OR VOICE TO WAKE`（0x4208）；不走背景图/主题区域。
+  - 熄屏（state=2）：`fb_black_all()` 清两页黑屏 + 写 `/sys/class/backlight/owl_backlight/brightness=0`（保存原值），`lcd_on=0`；唤醒时恢复亮度并重新 `ioctl(0x4611,0)` 开屏。
+  - 启动兜底：若背光当前为 0 写回 200（防上次熄屏未恢复）。
+- **面板**（`app.js v89` / `index.html`）：`standbyCard` 卡片（模式下拉 2/1/3/0、进入待机 1/3/5/10/30 分钟、屏保后熄屏 1/3/5/10/30 分钟；刷新/保存/恢复默认）；`switchTab('custom')` 同步刷新；`setSelectVal` 兼容非预设数值。
+- **实测**：写入 `mode 2 / standby_min 1 / screenoff_min 1` → 日志 `standby loaded`；空闲 60s `standby enter state=1`、抓 fb0 屏保画面正确（大时钟 23:13 + 日期 + 提示）；再 60s `standby screen off idle=120` + `screen off (bl saved=200)`，背光 actual_brightness=0；写入 `/tmp/volume_osd` 模拟按键 → `standby wake (activity)` + `screen wake`，亮度恢复 200；删除 standby.txt 后 `standby loaded mode=2 min=1 off=5` 回默认。

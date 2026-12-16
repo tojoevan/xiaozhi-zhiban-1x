@@ -342,7 +342,7 @@ function switchTab(name) {
     if (name === 'classic' || name === 'assistant' || name === 'device' || name === 'custom') requestAnimationFrame(updateViewportHeight);
     if (name === 'connect') { loadHostHistory(); syncConnectTabBtn(); }
     if (name === 'device') { refreshSdcard(); refreshMemProbe(); }
-    if (name === 'custom') { refreshBackground(); refreshTheme(); }
+    if (name === 'custom') { refreshBackground(); refreshTheme(); refreshStandby(); }
     syncLogStreams(); /* 日志卡只在 classic 页签, 离开就断流, 回来再连 */
 }
 
@@ -3995,6 +3995,77 @@ async function resetTheme() {
     if (r.ok || !r.error) {
         toast('已恢复默认配置', 'success');
         refreshTheme();
+    } else {
+        toast('删除失败: ' + (r.error || ''), 'error');
+    }
+}
+
+/* ---- 待机设置：/mnt/card/background/standby.txt ----
+ * mode 0=关闭待机 1=仅屏保 2=先屏保再熄屏 3=仅熄屏；standby_min 进入待机分钟；screenoff_min 屏保后熄屏分钟 */
+var STANDBY_PATH = BG_DIR + '/standby.txt';
+
+function setSelectVal(id, val, def) {
+    var sel = $(id);
+    if (!sel) return;
+    var v = String(val === undefined || val === null || val === '' ? def : val);
+    if (!Array.prototype.some.call(sel.options, function(o) { return o.value === v; })) {
+        var o = document.createElement('option');
+        o.value = v; o.textContent = v;
+        sel.appendChild(o);
+    }
+    sel.value = v;
+}
+
+async function refreshStandby() {
+    var st = $('standbyStatus');
+    if (!st) return;
+    if (!S.wl.connected) { st.textContent = '未连接'; return; }
+    var mode = '2', min = '1', off = '5';
+    try {
+        var res = await fetch('/api/files/download?path=' + encodeURIComponent(STANDBY_PATH) + '&_t=' + Date.now());
+        if (res.ok) {
+            var txt = await res.text();
+            txt.split(/\r?\n/).forEach(function(line) {
+                var m = /^(\w+)\s+(\d+)/.exec(line);
+                if (!m) return;
+                if (m[1] === 'mode') mode = m[2];
+                else if (m[1] === 'standby_min') min = m[2];
+                else if (m[1] === 'screenoff_min') off = m[2];
+            });
+            st.textContent = '已配置 · SD卡 ' + STANDBY_PATH;
+        } else {
+            st.textContent = '未配置（默认：先屏保再熄屏 · 1 分钟 · 5 分钟后熄屏）';
+        }
+    } catch (e) { st.textContent = '读取失败'; }
+    setSelectVal('stbyMode', mode, '2');
+    setSelectVal('stbyMin', min, '1');
+    setSelectVal('stbyOff', off, '5');
+}
+
+async function saveStandby() {
+    var txt = 'mode ' + $('stbyMode').value + '\nstandby_min ' + $('stbyMin').value + '\nscreenoff_min ' + $('stbyOff').value + '\n';
+    try {
+        var fd = new FormData();
+        fd.append('file', new Blob([txt], { type: 'text/plain' }), 'standby.txt');
+        var res = await fetch('/api/files/upload?path=' + encodeURIComponent(BG_DIR), { method: 'POST', body: fd });
+        var data = await res.json();
+        if (data.ok) {
+            toast('待机设置已保存，立即生效', 'success');
+            refreshStandby();
+        } else {
+            toast('保存失败: ' + (data.error || '未知错误'), 'error');
+        }
+    } catch (e) {
+        toast('保存失败: ' + (e.message || e), 'error');
+    }
+}
+
+async function resetStandby() {
+    if (!await showConfirm('确定恢复默认待机设置？将删除 SD 卡 ' + STANDBY_PATH, { danger: true })) return;
+    var r = await api('/api/files/download?path=' + encodeURIComponent(STANDBY_PATH), { method: 'DELETE' });
+    if (r.ok || !r.error) {
+        toast('已恢复默认待机设置', 'success');
+        refreshStandby();
     } else {
         toast('删除失败: ' + (r.error || ''), 'error');
     }

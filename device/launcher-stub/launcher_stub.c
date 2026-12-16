@@ -818,11 +818,134 @@ static void theme_reload_if_changed(void)
     logmsg("theme loaded fg=%d sh=%d sub=%d clock=%d/%d", g_theme_fg, sh, zone_scale(Z_SUB), zone_scale(Z_CLOCK), zone_shadow(Z_CLOCK));
 }
 
+/* ---- 待机配置 /mnt/card/background/standby.txt ----
+ * mode N: 0=关闭待机 1=仅屏保 2=先屏保再熄屏(默认) 3=仅熄屏
+ * standby_min N: 无操作进入待机分钟数（默认 1）
+ * screenoff_min N: 屏保后多久熄屏分钟数（默认 5，仅 mode=2 使用）
+ * 屏保：黑底大时钟+日期；熄屏：黑屏 + 背光调 0；字幕/状态/音量 OSD 变化即视为操作并唤醒。 */
+#define STANDBY_PATH BG_DIR "/standby.txt"
+#define BL_BRIGHT_PATH "/sys/class/backlight/owl_backlight/brightness"
+static int g_stby_mode = 2;
+static int g_stby_min = 1;
+static int g_soff_min = 5;
+static int g_stby_state = 0; /* 0=亮屏 1=屏保 2=熄屏 */
+static int g_screen_off = 0;
+static char g_stby_raw[256];
+static int g_bl_saved = 200;
+static int g_bl_off = 0;
+
+static int bl_get(void)
+{
+    char b[16] = {0};
+    int fd = open(BL_BRIGHT_PATH, O_RDONLY);
+    if (fd < 0) return -1;
+    int n = read(fd, b, sizeof(b) - 1);
+    close(fd);
+    return n > 0 ? atoi(b) : -1;
+}
+
+static void bl_set(int v)
+{
+    char b[16];
+    int fd = open(BL_BRIGHT_PATH, O_WRONLY);
+    if (fd < 0) return;
+    int n = snprintf(b, sizeof(b), "%d", v);
+    if (n > 0) {
+        ssize_t w = write(fd, b, (size_t)n);
+        (void)w;
+    }
+    close(fd);
+}
+
+static void standby_reload_if_changed(void)
+{
+    char buf[256];
+    int n = 0;
+    int fd = open(STANDBY_PATH, O_RDONLY);
+    if (fd >= 0) {
+        n = (int)read(fd, buf, sizeof(buf) - 1);
+        close(fd);
+        if (n < 0) n = 0;
+    }
+    buf[n] = 0;
+    if (strcmp(buf, g_stby_raw) == 0) return;
+    memcpy(g_stby_raw, buf, (size_t)n + 1);
+    g_stby_mode = 2;
+    g_stby_min = 1;
+    g_soff_min = 5;
+    int v;
+    char *line = buf;
+    while (line && *line) {
+        char *nl = strchr(line, '\n');
+        if (nl) *nl = 0;
+        if (sscanf(line, "mode %d", &v) == 1 && v >= 0 && v <= 3) g_stby_mode = v;
+        else if (sscanf(line, "standby_min %d", &v) == 1 && v >= 1 && v <= 120) g_stby_min = v;
+        else if (sscanf(line, "screenoff_min %d", &v) == 1 && v >= 1 && v <= 120) g_soff_min = v;
+        line = nl ? nl + 1 : NULL;
+    }
+    logmsg("standby loaded mode=%d min=%d off=%d", g_stby_mode, g_stby_min, g_soff_min);
+}
+
+/* 屏保：黑底大时钟 + 日期 + 底部唤醒提示（横屏居中） */
+static void draw_saver(void)
+{
+    if (!g_fb) return;
+    memset(g_fb, 0, FB_BYTES);
+    time_t now = time(NULL);
+    struct tm tmv;
+    localtime_r(&now, &tmv);
+    char hm[16], dt[32];
+    snprintf(hm, sizeof(hm), "%02d:%02d", tmv.tm_hour, tmv.tm_min);
+    int sc = 12;
+    int w = (int)strlen(hm) * 6 * sc - sc;
+    g_draw_shadow = 0;
+    fb_ascii((UI_W - w) / 2, 172, sc, 0x8C71, hm);
+    snprintf(dt, sizeof(dt), "%04d-%02d-%02d", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday);
+    int ds = 2;
+    int dw = (int)strlen(dt) * 6 * ds - ds;
+    fb_ascii((UI_W - dw) / 2, 300, ds, 0x630C, dt);
+    const char *hint = "TOUCH OR VOICE TO WAKE";
+    int hs = 1;
+    int hw = (int)strlen(hint) * 6 * hs - hs;
+    fb_ascii((UI_W - hw) / 2, 420, hs, 0x4208, hint);
+}
+
+/* 双页清黑（熄屏用） */
+static void fb_black_all(int fd)
+{
+    void *m = mmap(NULL, FB_BYTES * 2, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (m == MAP_FAILED) return;
+    memset(m, 0, FB_BYTES * 2);
+    munmap(m, FB_BYTES * 2);
+}
+
 static void draw_ui(void)
 {
     static int lcd_on = 0;
     int fd = open("/dev/fb0", O_RDWR);
     if (fd < 0) return;
+    if (g_stby_state == 2) {
+        if (!g_screen_off) {
+            g_screen_off = 1;
+            fb_black_all(fd);
+            int cur = bl_get();
+            if (cur > 0) g_bl_saved = cur;
+            bl_set(0);
+            g_bl_off = 1;
+            lcd_on = 0;
+            logmsg("screen off (bl saved=%d)", g_bl_saved);
+        }
+        close(fd);
+        return;
+    }
+    if (g_screen_off) {
+        g_screen_off = 0;
+        if (g_bl_off) {
+            bl_set(g_bl_saved > 0 ? g_bl_saved : 200);
+            g_bl_off = 0;
+        }
+        logmsg("screen wake");
+    }
     if (!lcd_on) {
         ioctl(fd, FB_LCD_ENABLE_IOCTL, 0);
         lcd_on = 1;
@@ -848,6 +971,10 @@ static void draw_ui(void)
 
     bg_reload_if_changed();
     theme_reload_if_changed();
+    if (g_stby_state == 1) {
+        draw_saver();
+        goto present;
+    }
     gb_ensure(zone_scale(sub[0] ? Z_SUB : Z_WAIT));
     bg_render();
 
@@ -935,6 +1062,7 @@ static void draw_ui(void)
         if (fill_w > 0) fb_rect(bar_x, bar_y, fill_w, bar_h, 0x07FF);
     }
 
+present:
     munmap(m, FB_BYTES * 2);
     g_fb = NULL;
     ioctl(fd, FB_GET_VSCREENINFO_IOCTL, vi);
@@ -954,11 +1082,66 @@ static void *ui_thread(void *arg)
     (void)arg;
     time_t last_sec = 0;
     int ticks = 0;
+    time_t last_act = 0;
+    char prev_state[36] = "";
+    char prev_sub[SUBTITLE_MAX + 1] = "";
     while (g_run) {
         if ((ticks++ % 25) == 0) bg_mkdir_if_card();
+        standby_reload_if_changed();
         int vchg = vol_osd_poll();
         time_t now = time(NULL);
-        if (now != last_sec || g_sub_dirty || vchg) {
+        if (!last_act) last_act = now;
+        int active = vchg;
+        if ((ticks % 5) == 0) {
+            char curst[36];
+            status_sair(curst, sizeof(curst));
+            if (strcmp(curst, prev_state) != 0) {
+                snprintf(prev_state, sizeof(prev_state), "%s", curst);
+                active = 1;
+            }
+            /* 非空闲状态视为正在交互，不进入待机 */
+            if (strcmp(curst, "STATE:IDLE") != 0 && strcmp(curst, "STATE:-") != 0) active = 1;
+            char cs[SUBTITLE_MAX + 1];
+            pthread_mutex_lock(&g_sub_lock);
+            memcpy(cs, g_sub, sizeof(cs));
+            pthread_mutex_unlock(&g_sub_lock);
+            if (strcmp(cs, prev_sub) != 0) {
+                memcpy(prev_sub, cs, sizeof(cs));
+                active = 1;
+            }
+        }
+        int need = vchg;
+        if (active) {
+            last_act = now;
+            if (g_stby_state != 0) {
+                g_stby_state = 0;
+                need = 1;
+                logmsg("standby wake (activity)");
+            }
+        }
+        if (g_stby_mode == 0) {
+            if (g_stby_state != 0) { g_stby_state = 0; need = 1; }
+        } else {
+            int idle = (int)(now - last_act);
+            if (g_stby_state == 0) {
+                if (idle >= g_stby_min * 60) {
+                    g_stby_state = (g_stby_mode == 3) ? 2 : 1;
+                    logmsg("standby enter state=%d idle=%d", g_stby_state, idle);
+                    need = 1;
+                }
+            } else if (g_stby_state == 1) {
+                if (g_stby_mode == 3) { g_stby_state = 2; need = 1; }
+                else if (g_stby_mode == 2 && idle >= (g_stby_min + g_soff_min) * 60) {
+                    g_stby_state = 2;
+                    logmsg("standby screen off idle=%d", idle);
+                    need = 1;
+                }
+            } else if (g_stby_state == 2 && g_stby_mode == 1) {
+                g_stby_state = 1; /* 模式改回仅屏保时从熄屏恢复屏保 */
+                need = 1;
+            }
+        }
+        if (now != last_sec || g_sub_dirty || need) {
             last_sec = now;
             draw_ui();
         }
@@ -982,6 +1165,7 @@ int main(int argc, char **argv)
     signal(SIGPIPE, SIG_IGN);
 
     bg_mkdir_if_card();
+    if (bl_get() == 0) bl_set(200); /* 上次熄屏未恢复时兜底点亮 */
     gb_ensure(zone_scale(Z_WAIT));
     g_sub[0] = 0;
     vol_osd_poll();

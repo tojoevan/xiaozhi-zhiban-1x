@@ -698,6 +698,48 @@
         </div>
       </section>
 
+      <section class="card" id="standbyCard">
+        <div class="card-header">
+          <h2>待机设置</h2>
+          <div class="card-actions">
+            <span id="standbyStatus" class="process-summary"></span>
+            <button class="btn btn-ghost btn-sm" onclick="refreshStandby()">刷新</button>
+            <button class="btn btn-accent btn-sm" onclick="saveStandby()">保存</button>
+            <button class="btn btn-danger btn-sm" onclick="resetStandby()">恢复默认</button>
+          </div>
+        </div>
+        <p class="lab-hint" style="margin:0 0 12px">无操作超时后先进入屏保（黑底大时钟），再过一段时间熄屏（关闭背光）；语音字幕、状态变化、音量键等任意操作自动唤醒并重新计时。配置保存到 <code>/mnt/card/background/standby.txt</code>。</p>
+        <div class="zone-row">
+          <span class="zone-name">待机</span>
+          <label>模式
+            <select id="stbyMode">
+              <option value="2">先屏保再熄屏</option>
+              <option value="1">仅屏保</option>
+              <option value="3">仅熄屏</option>
+              <option value="0">关闭待机</option>
+            </select>
+          </label>
+          <label>进入待机
+            <select id="stbyMin">
+              <option value="1">1 分钟</option>
+              <option value="3">3 分钟</option>
+              <option value="5">5 分钟</option>
+              <option value="10">10 分钟</option>
+              <option value="30">30 分钟</option>
+            </select>
+          </label>
+          <label>屏保后熄屏
+            <select id="stbyOff">
+              <option value="1">1 分钟</option>
+              <option value="3">3 分钟</option>
+              <option value="5">5 分钟</option>
+              <option value="10">10 分钟</option>
+              <option value="30">30 分钟</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
     </div>
   </section>
 
@@ -863,6 +905,6 @@
   </div>
 </div>
 
-<script src="/app.js?v=88"></script>
+<script src="/app.js?v=89"></script>
 </body>
 </html>
