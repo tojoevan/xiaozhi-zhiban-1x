@@ -226,7 +226,8 @@ static void fb_rect(int x, int y, int w, int h, uint16_t color)
 }
 
 static int bg_active(void);
-static uint16_t g_shadow_col = 0x0000; /* 文字阴影色，可由 SD 卡 theme.txt 配置 */
+static uint16_t g_shadow_col = 0x0000; /* 当前绘制区域阴影色 */
+static uint16_t g_theme_shadow = 0x0000; /* 全局默认阴影色，可由 SD 卡 theme.txt 配置 */
 static int g_draw_shadow = 0; /* 当前绘制区域是否加阴影（按区域配置） */
 
 static void fb_ascii_glyph(const struct glyph *g, int x, int y, int scale, uint16_t color)
@@ -646,8 +647,9 @@ static void bg_render(void)
 }
 
 /* ---- 主题配置 /mnt/card/background/theme.txt ----
- * 每行一条：全局 `shadow R G B`（阴影色）；各区域 `key_color R G B`、`key_scale N`（字号）、
- * `key_shadow 0|1`（是否加阴影）。key ∈ clock/date/status/sub/label/wait/foot/osd。
+ * 每行一条：全局 `shadow R G B`（默认阴影色）；各区域 `key_color R G B`、`key_scale N`（字号）、
+ * `key_shadow 0|1`（是否加阴影）、`key_shadow_color R G B`（该区域阴影色，缺省用全局）。
+ * key ∈ clock/date/status/sub/label/wait/foot/osd。
  * 兼容旧键：`fg R G B`（未单独配色的区域用它）、`subsize N`（=sub_scale，px）。
  * 缺失项用内置默认；每秒读内容比对，变化即生效。 */
 #define THEME_PATH BG_DIR "/theme.txt"
@@ -662,6 +664,8 @@ struct zone_cfg {
     int scale;
     int has_scale;
     int shadow; /* -1=跟随背景图（有背景图时加阴影） */
+    uint16_t shcol; /* 该区域阴影色 */
+    int has_shcol; /* 0=用全局 shadow */
 };
 static struct zone_cfg g_zone[Z_COUNT] = {
     {"clock",  0x07FF, 0x07FF, 6},
@@ -708,14 +712,28 @@ static int zone_shadow(int z)
     return bg_active() ? 1 : 0;
 }
 
+static uint16_t zone_shadow_color(int z)
+{
+    return g_zone[z].has_shcol ? g_zone[z].shcol : g_theme_shadow;
+}
+
+/* 绘制某区域前应用其阴影开关与阴影色 */
+static void zone_apply(int z)
+{
+    g_draw_shadow = zone_shadow(z);
+    g_shadow_col = zone_shadow_color(z);
+}
+
 static void theme_reset(void)
 {
     g_theme_fg = -1;
+    g_theme_shadow = 0x0000;
     g_shadow_col = 0x0000;
     for (int i = 0; i < Z_COUNT; i++) {
         g_zone[i].has_color = 0;
         g_zone[i].has_scale = 0;
         g_zone[i].shadow = -1;
+        g_zone[i].has_shcol = 0;
     }
 }
 
@@ -767,6 +785,13 @@ static void theme_reload_if_changed(void)
                         }
                         break;
                     }
+                    snprintf(k, sizeof(k), "%s_shadow_color", g_zone[i].key);
+                    m = (int)strlen(k);
+                    if (parse_rgb(line, k, &r, &g, &b)) {
+                        g_zone[i].has_shcol = 1;
+                        g_zone[i].shcol = rgb565(r, g, b);
+                        break;
+                    }
                     snprintf(k, sizeof(k), "%s_shadow", g_zone[i].key);
                     m = (int)strlen(k);
                     if (strncmp(line, k, (size_t)m) == 0 && sscanf(line + m, "%d", &v) == 1) {
@@ -778,7 +803,8 @@ static void theme_reload_if_changed(void)
         }
         line = nl ? nl + 1 : NULL;
     }
-    g_shadow_col = (uint16_t)(sh >= 0 ? sh : 0x0000);
+    g_theme_shadow = (uint16_t)(sh >= 0 ? sh : 0x0000);
+    g_shadow_col = g_theme_shadow;
     logmsg("theme loaded fg=%d sh=%d sub=%d clock=%d/%d", g_theme_fg, sh, zone_scale(Z_SUB), zone_scale(Z_CLOCK), zone_shadow(Z_CLOCK));
 }
 
@@ -822,13 +848,13 @@ static void draw_ui(void)
     int sc = zone_scale(Z_CLOCK);
     snprintf(line, sizeof(line), "%02d:%02d:%02d", tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
     int tw = (int)strlen(line) * 6 * sc - sc;
-    g_draw_shadow = zone_shadow(Z_CLOCK);
+    zone_apply(Z_CLOCK);
     fb_ascii((UI_W - tw) / 2, 36, sc, zone_color(Z_CLOCK), line);
 
     int ds = zone_scale(Z_DATE);
     snprintf(line, sizeof(line), "%04d-%02d-%02d", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday);
     int dw = (int)strlen(line) * 6 * ds - ds;
-    g_draw_shadow = zone_shadow(Z_DATE);
+    zone_apply(Z_DATE);
     fb_ascii((UI_W - dw) / 2, 100, ds, zone_color(Z_DATE), line);
 
     char wifi[24], bat[24], vlab[16], st[36];
@@ -839,7 +865,7 @@ static void draw_ui(void)
     int ss = zone_scale(Z_STATUS);
     snprintf(line, sizeof(line), "%s  %s  %s  %s", wifi, bat, vlab, st);
     int sw = (int)strlen(line) * 6 * ss - ss;
-    g_draw_shadow = zone_shadow(Z_STATUS);
+    zone_apply(Z_STATUS);
     fb_ascii((UI_W - sw) / 2, 128, ss, zone_color(Z_STATUS), line);
 
     fb_rect(40, 164, UI_W - 80, 2, 0x2945);
@@ -847,7 +873,7 @@ static void draw_ui(void)
     const char *lab = "DIALOGUE";
     int ls = zone_scale(Z_LABEL);
     int lw = (int)strlen(lab) * 6 * ls - ls;
-    g_draw_shadow = zone_shadow(Z_LABEL);
+    zone_apply(Z_LABEL);
     fb_ascii((UI_W - lw) / 2, 180, ls, zone_color(Z_LABEL), lab);
 
     if (sub[0]) {
@@ -855,18 +881,18 @@ static void draw_ui(void)
         int lh = sub_line_h(px);
         int max_lines = (440 - 216) / lh;
         if (max_lines < 1) max_lines = 1;
-        g_draw_shadow = zone_shadow(Z_SUB);
+        zone_apply(Z_SUB);
         fb_subtitle(40, 216, UI_W - 80, max_lines, zone_color(Z_SUB), px, sub);
     } else {
         const char *hint = "点按顶部触摸或智伴智伴语音唤醒";
-        g_draw_shadow = zone_shadow(Z_WAIT);
+        zone_apply(Z_WAIT);
         fb_text_center(216, 440, zone_color(Z_WAIT), zone_scale(Z_WAIT), hint);
     }
 
     const char *foot = "ZHIBAN 1X";
     int fs = zone_scale(Z_FOOT);
     int fw = (int)strlen(foot) * 6 * fs - fs;
-    g_draw_shadow = zone_shadow(Z_FOOT);
+    zone_apply(Z_FOOT);
     fb_ascii((UI_W - fw) / 2, 446, fs, zone_color(Z_FOOT), foot);
 
     /* 音量 OSD（物理音量键/面板/语音调音量后显示约 2 秒） */
@@ -883,7 +909,7 @@ static void draw_ui(void)
         int ls = os / 3;
         if (ls < 1) ls = 1;
         if (ls > 2) ls = 2;
-        g_draw_shadow = zone_shadow(Z_OSD);
+        zone_apply(Z_OSD);
         const char *vl = "VOLUME";
         int vlw = (int)strlen(vl) * 6 * ls - ls;
         fb_ascii(bx + (bw - vlw) / 2, by + 8, ls, oc, vl);

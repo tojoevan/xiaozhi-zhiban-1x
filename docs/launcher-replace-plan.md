@@ -499,3 +499,13 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - **launcher-stub**：枚举加 `Z_OSD`；`zone_shadow` 对 OSD 未配置时返回 0；OSD 数字按 `os` 倍率垂直居中（`by+28+(56-7*os)/2`），VOLUME 标签倍率 `ls=clamp(os/3,1,2)`；二者统一 `zone_color(Z_OSD)`、`g_draw_shadow=zone_shadow(Z_OSD)`。进度条/边框保持原样。
 - **面板**（`app.js v84`）：`THEME_ZONES` 增「音量弹窗」行（颜色/字号 1–8/阴影），`defShadow:false` 让未配置时默认不勾选、回显与设备一致。
 - **实测**：上传 `osd_color 255 136 0 / osd_scale 6 / osd_shadow 1` + `shadow 0 0 255` → 写入未来单调时间戳到 `/tmp/volume_osd` 触发 OSD → 抓 fb0：白色主界面配蓝影、OSD 数字 42px 橙色带蓝影、VOLUME 标签 2 倍橙色，config 生效；恢复用户原 theme.txt（`shadow 6 127 8` 等）并清掉测试 OSD 时间戳。注意：OSD 仅显示 2 秒，测试时用 `printf '%d %d\n' 28 <uptime_ms+60000> > /tmp/volume_osd` 延长显示；测试完写 `<vol> 0` 以立即关闭。
+
+---
+
+## 25. 各区域阴影色可自定义（2026-12-16 22:28–22:34，实测）
+
+- **需求**：每个区域的阴影颜色不再共用全局一个颜色，可分别配置。
+- **theme.txt 新增键** `<key>_shadow_color R G B`（key ∈ clock/date/status/sub/label/wait/foot/osd）：缺省时回退全局 `shadow R G B`。
+- **launcher-stub**：`g_shadow_col` 拆为「当前区域生效色」+ `g_theme_shadow`（全局默认）；`zone_cfg` 加 `shcol/has_shcol`；新增 `zone_shadow_color(z)`（区域色优先，否则全局）与 `zone_apply(z)`（同时设置 `g_draw_shadow` 与 `g_shadow_col`），draw_ui 各区域改调 `zone_apply(Z_X)`。
+- **面板**（`app.js v85`）：每个区域行加「阴影色」取色器；回显 `区域_shadow_color || 全局 shadow`；保存时仅当区域阴影色 ≠ 默认阴影色才写入 `<key>_shadow_color`（相同即跟随默认）。顶部全局改为「默认阴影颜色」。
+- **实测**：部署 launcher stub（md5 一致）→ 写入 `clock_shadow_color 255 0 0` / `status_shadow_color 0 255 255` / `wait_shadow_color 0 0 255`（其余沿用全局 6 127 8）→ 日志 `theme loaded fg=-1 sh=993 sub=16 clock=6/1`，抓 fb0 统计：时钟区红影 332px、状态行青影 202px、等待提示蓝影 1219px、日期区无红/蓝（沿用全局深绿影）→ 恢复用户原 theme.txt 并清理 /var/upgrade/fb.raw。

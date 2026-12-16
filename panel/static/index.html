@@ -683,11 +683,11 @@
             <button class="btn btn-danger btn-sm" onclick="resetTheme()">恢复默认</button>
           </div>
         </div>
-        <p class="lab-hint" style="margin:0 0 12px">按区域分别配置文字颜色、字号与是否绘制阴影。字号：ASCII 区域为 5×7 字模倍率（时钟默认 6 = 42px），语音字幕与等待提示为像素字号 16/24/32/42（等待提示为居中中文，字库在 SD 卡 <code>/mnt/card/fonts/</code>）。配置保存到 <code>/mnt/card/background/theme.txt</code>，launcher 每秒生效。</p>
+        <p class="lab-hint" style="margin:0 0 12px">按区域分别配置文字颜色、字号、是否绘制阴影及阴影色。字号：ASCII 区域为 5×7 字模倍率（时钟默认 6 = 42px），语音字幕与等待提示为像素字号 16/24/32/42（等待提示为居中中文，字库在 SD 卡 <code>/mnt/card/fonts/</code>）。配置保存到 <code>/mnt/card/background/theme.txt</code>，launcher 每秒生效。</p>
         <div id="themeZones" class="theme-zones"></div>
         <div class="theme-global-row">
-          <label style="display:flex;align-items:center;gap:8px">阴影颜色 <input type="color" id="themeShadow" value="#000000" onchange="previewTheme()"></label>
-          <span class="lab-hint" style="margin:0">各区域「阴影」勾选控制是否绘制，未勾选则完全不加阴影。</span>
+          <label style="display:flex;align-items:center;gap:8px">默认阴影颜色 <input type="color" id="themeShadow" value="#000000" onchange="previewTheme()"></label>
+          <span class="lab-hint" style="margin:0">区域阴影色与其相同则跟随默认；「阴影」勾选控制是否绘制，未勾选则完全不加阴影。</span>
         </div>
       </section>
 
@@ -856,6 +856,6 @@
   </div>
 </div>
 
-<script src="/app.js?v=84"></script>
+<script src="/app.js?v=85"></script>
 </body>
 </html>

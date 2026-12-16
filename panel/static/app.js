@@ -3849,6 +3849,7 @@ function ensureThemeRows() {
             '<label>颜色 <input type="color" id="z_' + z.k + '_color" value="' + z.defColor + '" onchange="previewTheme()"></label>' +
             '<label>字号 <select id="z_' + z.k + '_scale" onchange="previewTheme()">' + zoneScaleOptions(z) + '</select></label>' +
             '<label><input type="checkbox" id="z_' + z.k + '_shadow"' + (z.defShadow === false ? '' : ' checked') + ' onchange="previewTheme()"> 阴影</label>' +
+            '<label>阴影色 <input type="color" id="z_' + z.k + '_shcol" value="#000000" onchange="previewTheme()"></label>' +
             '</div>';
     }).join('');
     THEME_ZONES.forEach(function(z) { $('z_' + z.k + '_scale').value = String(z.defScale); });
@@ -3864,6 +3865,7 @@ function themeDefaults(fgHex) {
         $('z_' + z.k + '_color').value = fgHex || z.defColor;
         $('z_' + z.k + '_scale').value = String(z.defScale);
         $('z_' + z.k + '_shadow').checked = z.defShadow !== false;
+        $('z_' + z.k + '_shcol').value = '#000000';
     });
 }
 
@@ -3909,6 +3911,7 @@ async function refreshTheme() {
             $('z_' + z.k + '_scale').value = opts.indexOf(sc) >= 0 ? sc : String(z.defScale);
             var shv = cfg[z.k + '_shadow'];
             $('z_' + z.k + '_shadow').checked = (shv === undefined) ? (z.defShadow !== false) : (shv !== '0');
+            $('z_' + z.k + '_shcol').value = cfg[z.k + '_shadow_color'] || shHex || '#000000';
         });
         st.textContent = '已配置 · SD卡 ' + THEME_PATH;
     } catch (e) {
@@ -3921,15 +3924,19 @@ async function saveTheme() {
     var sh = hexToRgb($('themeShadow').value);
     if (!sh) { toast('阴影颜色格式不正确', 'error'); return; }
     var lines = ['shadow ' + sh.join(' ')];
+    var shHex = $('themeShadow').value.toLowerCase();
     var bad = false;
     THEME_ZONES.forEach(function(z) {
         var c = hexToRgb($('z_' + z.k + '_color').value);
-        if (!c) { bad = true; return; }
+        var scHex = $('z_' + z.k + '_shcol').value.toLowerCase();
+        var sc = hexToRgb(scHex);
+        if (!c || !sc) { bad = true; return; }
         var scale = $('z_' + z.k + '_scale').value;
         var shOn = $('z_' + z.k + '_shadow').checked ? 1 : 0;
         lines.push(z.k + '_color ' + c.join(' '));
         lines.push(z.k + '_scale ' + scale);
         lines.push(z.k + '_shadow ' + shOn);
+        if (scHex !== shHex) lines.push(z.k + '_shadow_color ' + sc.join(' '));
     });
     if (bad) { toast('存在格式不正确的颜色', 'error'); return; }
     var txt = lines.join('\n') + '\n';
