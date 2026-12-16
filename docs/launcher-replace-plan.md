@@ -427,3 +427,15 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - **实测**：
   - stub 日志 `background loaded w=800 h=480 bpp=24 topdown=0 size=1152054`；读 fb0 双页转 PNG：背景+时钟/状态/阴影文字正常（21:25，BAT:100% 充电中）。
   - 面板代理：列表/下载（md5 一致）/multipart 上传/删除均通；删除后 1s 内日志 `background absent, use default`，再从面板 API 上传后日志 `background loaded ...` 并刷新屏显；已清理 `/var/upgrade/fb.raw` 和临时测试文件。
+
+---
+
+## 19. 文字颜色 / 阴影颜色可配置（2026-12-16 21:30–21:33，实测）
+
+- **配置文件**：SD 卡 `/mnt/card/background/theme.txt`，纯文本两行 `fg R G B`、`shadow R G B`（0–255）。文件不存在或缺项时各元素用原有默认色（时钟青、字幕白、次要灰等）。
+- **launcher-stub**：
+  - `theme_reload_if_changed()` 在 `draw_ui()` 每秒读取文件内容并与缓存比对（不依赖 mtime，文件很小），变化即重新解析为 RGB565；缺项时 `fg=-1`（保持默认），`shadow` 缺省为 `0x0000`。
+  - `g_shadow_col` 全局替换原硬编码 `0x0000` 阴影（`fb_ascii` 1–2px 偏移、`fb_glyph16` 中文 1px 偏移）。
+  - `tc(默认色)`：配置了 `fg` 时所有正文文字（时钟/日期/状态/DIALOGUE/字幕/WAITING FOR VOICE/页脚）统一用该色；音量 OSD 自带深色面板不变。
+- **控制台「设备管理」新增「文字配色」卡**（`app.js v79`）：文字颜色 / 阴影颜色两个取色器，读取当前 `theme.txt` 回显；「保存配色」生成 `theme.txt` 经 `/api/files/upload?path=/mnt/card/background` 写入；「恢复默认」删除该文件；切到设备 tab 时自动刷新。
+- **实测**：上传 `fg 255 136 0 / shadow 0 0 255` → 日志 `theme loaded fg=64576 shadow=31` → 抓 fb0 可见时钟/状态/字幕/提示文字均为橙色并带蓝色阴影；删除后日志 `theme loaded fg=-1 shadow=-1` 恢复默认配色。

@@ -652,6 +652,23 @@
         </div>
       </section>
 
+      <section class="card" id="themeCard">
+        <div class="card-header">
+          <h2>文字配色</h2>
+          <div class="card-actions">
+            <span id="themeStatus" class="process-summary"></span>
+            <button class="btn btn-ghost btn-sm" onclick="refreshTheme()">刷新</button>
+            <button class="btn btn-accent btn-sm" onclick="saveTheme()">保存配色</button>
+            <button class="btn btn-danger btn-sm" onclick="resetTheme()">恢复默认</button>
+          </div>
+        </div>
+        <p class="lab-hint" style="margin:0 0 12px">文字颜色作用于时钟/日期/状态/字幕/提示文字，阴影颜色作用于文字右下方 1–2px 阴影（存在背景图时绘制）。保存到 SD 卡 <code>/mnt/card/background/theme.txt</code>，launcher 每秒生效。</p>
+        <div style="display:flex;gap:24px;align-items:center;flex-wrap:wrap">
+          <label style="display:flex;align-items:center;gap:8px">文字颜色 <input type="color" id="themeFg" value="#ffffff" onchange="previewTheme()"></label>
+          <label style="display:flex;align-items:center;gap:8px">阴影颜色 <input type="color" id="themeShadow" value="#000000" onchange="previewTheme()"></label>
+        </div>
+      </section>
+
       <section class="card" id="memProbeCard">
         <div class="card-header">
           <h2>内存探针</h2>
@@ -830,6 +847,6 @@
   </div>
 </div>
 
-<script src="/app.js?v=78"></script>
+<script src="/app.js?v=79"></script>
 </body>
 </html>

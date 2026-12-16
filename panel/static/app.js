@@ -341,7 +341,7 @@ function switchTab(name) {
     moveDeviceCards(name === 'device'); /* 进程+文件卡在控制面板/设备页签间共享 */
     if (name === 'classic' || name === 'assistant' || name === 'device') requestAnimationFrame(updateViewportHeight);
     if (name === 'connect') { loadHostHistory(); syncConnectTabBtn(); }
-    if (name === 'device') { refreshSdcard(); refreshBackground(); refreshMemProbe(); }
+    if (name === 'device') { refreshSdcard(); refreshBackground(); refreshTheme(); refreshMemProbe(); }
     syncLogStreams(); /* 日志卡只在 classic 页签, 离开就断流, 回来再连 */
 }
 
@@ -3799,6 +3799,83 @@ async function removeBackground() {
     if (r.ok || !r.error) {
         toast('已恢复默认背景', 'success');
         refreshBackground();
+    } else {
+        toast('删除失败: ' + (r.error || ''), 'error');
+    }
+}
+
+/* ---- 文字配色（设备管理）：/mnt/card/background/theme.txt，fg R G B / shadow R G B ---- */
+var THEME_PATH = BG_DIR + '/theme.txt';
+
+function hexToRgb(hex) {
+    var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || '');
+    if (!m) return null;
+    return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+}
+
+function rgbToHex(r, g, b) {
+    function h(v) { v = Math.max(0, Math.min(255, v | 0)).toString(16); return v.length < 2 ? '0' + v : v; }
+    return '#' + h(r) + h(g) + h(b);
+}
+
+function previewTheme() {
+    var st = $('themeStatus');
+    if (st) st.textContent = '配色已修改，点击「保存配色」后生效';
+}
+
+async function refreshTheme() {
+    var st = $('themeStatus'), fg = $('themeFg'), sh = $('themeShadow');
+    if (!st || !fg || !sh) return;
+    if (!S.wl.connected) { st.textContent = '未连接'; return; }
+    try {
+        var res = await fetch('/api/files/download?path=' + encodeURIComponent(THEME_PATH) + '&_t=' + Date.now());
+        if (!res.ok) {
+            st.textContent = '未配置（使用默认配色）';
+            fg.value = '#ffffff'; sh.value = '#000000';
+            return;
+        }
+        var txt = await res.text();
+        var gotFg = false, gotSh = false;
+        txt.split(/\r?\n/).forEach(function(line) {
+            var m = /^fg\s+(\d+)\s+(\d+)\s+(\d+)/.exec(line);
+            if (m) { fg.value = rgbToHex(+m[1], +m[2], +m[3]); gotFg = true; }
+            m = /^shadow\s+(\d+)\s+(\d+)\s+(\d+)/.exec(line);
+            if (m) { sh.value = rgbToHex(+m[1], +m[2], +m[3]); gotSh = true; }
+        });
+        if (!gotFg) fg.value = '#ffffff';
+        if (!gotSh) sh.value = '#000000';
+        st.textContent = '已配置 · SD卡 ' + THEME_PATH;
+    } catch (e) {
+        st.textContent = '读取失败';
+    }
+}
+
+async function saveTheme() {
+    var fg = hexToRgb($('themeFg').value), sh = hexToRgb($('themeShadow').value);
+    if (!fg || !sh) { toast('颜色格式不正确', 'error'); return; }
+    var txt = 'fg ' + fg.join(' ') + '\nshadow ' + sh.join(' ') + '\n';
+    try {
+        var fd = new FormData();
+        fd.append('file', new Blob([txt], { type: 'text/plain' }), 'theme.txt');
+        var res = await fetch('/api/files/upload?path=' + encodeURIComponent(BG_DIR), { method: 'POST', body: fd });
+        var data = await res.json();
+        if (data.ok) {
+            toast('配色已保存，屏幕将在 1 秒内生效', 'success');
+            refreshTheme();
+        } else {
+            toast('保存失败: ' + (data.error || '未知错误'), 'error');
+        }
+    } catch (e) {
+        toast('保存失败: ' + (e.message || e), 'error');
+    }
+}
+
+async function resetTheme() {
+    if (!await showConfirm('确定恢复默认文字配色？将删除 SD 卡 ' + THEME_PATH, { danger: true })) return;
+    var r = await api('/api/files/download?path=' + encodeURIComponent(THEME_PATH), { method: 'DELETE' });
+    if (r.ok || !r.error) {
+        toast('已恢复默认配色', 'success');
+        refreshTheme();
     } else {
         toast('删除失败: ' + (r.error || ''), 'error');
     }

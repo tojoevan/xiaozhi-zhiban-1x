@@ -192,6 +192,7 @@ static void fb_rect(int x, int y, int w, int h, uint16_t color)
 }
 
 static int bg_active(void);
+static uint16_t g_shadow_col = 0x0000; /* 文字阴影色，可由 SD 卡 theme.txt 配置 */
 
 static void fb_ascii_glyph(const struct glyph *g, int x, int y, int scale, uint16_t color)
 {
@@ -222,7 +223,7 @@ static void fb_ascii(int x, int y, int scale, uint16_t color, const char *s)
             /* 有背景图时加 1-2px 黑色阴影，保证亮色背景上可读 */
             if (bg_active()) {
                 int so = (scale >= 4) ? 2 : 1;
-                fb_ascii_glyph(g, x + so, y + so, scale, 0x0000);
+                fb_ascii_glyph(g, x + so, y + so, scale, g_shadow_col);
             }
             fb_ascii_glyph(g, x, y, scale, color);
         }
@@ -257,7 +258,7 @@ static void fb_glyph16_draw(int x, int y, uint16_t color, const uint8_t *b)
 
 static void fb_glyph16(int x, int y, uint16_t color, const uint8_t *b)
 {
-    if (bg_active()) fb_glyph16_draw(x + 1, y + 1, 0x0000, b);
+    if (bg_active()) fb_glyph16_draw(x + 1, y + 1, g_shadow_col, b);
     fb_glyph16_draw(x, y, color, b);
 }
 
@@ -573,6 +574,61 @@ static void bg_render(void)
     }
 }
 
+/* ---- 文字配色 /mnt/card/background/theme.txt ----
+ * 行格式：`fg R G B`、`shadow R G B`（0-255）。文件不存在/缺项时用各元素默认色。
+ * 每秒读取文件内容比对（文件很小），变化即生效。 */
+#define THEME_PATH BG_DIR "/theme.txt"
+static int g_theme_fg = -1;
+static char g_theme_raw[256];
+
+static uint16_t rgb565(int r, int g, int b)
+{
+    return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
+}
+
+static int parse_rgb(const char *line, const char *key, int *r, int *g, int *b)
+{
+    size_t k = strlen(key);
+    if (strncmp(line, key, k) != 0) return 0;
+    return sscanf(line + k, "%d %d %d", r, g, b) == 3 &&
+           *r >= 0 && *r <= 255 && *g >= 0 && *g <= 255 && *b >= 0 && *b <= 255;
+}
+
+static void theme_reload_if_changed(void)
+{
+    char buf[256];
+    int n = 0;
+    int fd = open(THEME_PATH, O_RDONLY);
+    if (fd >= 0) {
+        n = (int)read(fd, buf, sizeof(buf) - 1);
+        close(fd);
+        if (n < 0) n = 0;
+    }
+    buf[n] = 0;
+    if (strcmp(buf, g_theme_raw) == 0) return;
+    memcpy(g_theme_raw, buf, (size_t)n + 1);
+
+    int fg = -1, sh = -1;
+    char *line = buf;
+    while (line && *line) {
+        char *nl = strchr(line, '\n');
+        if (nl) *nl = 0;
+        int r, g, b;
+        if (parse_rgb(line, "fg ", &r, &g, &b)) fg = rgb565(r, g, b);
+        else if (parse_rgb(line, "shadow ", &r, &g, &b)) sh = rgb565(r, g, b);
+        line = nl ? nl + 1 : NULL;
+    }
+    g_theme_fg = fg;
+    g_shadow_col = (uint16_t)(sh >= 0 ? sh : 0x0000);
+    logmsg("theme loaded fg=%d shadow=%d", fg, sh);
+}
+
+/* 有配置则用配置色，否则用各元素默认色 */
+static uint16_t tc(uint16_t def)
+{
+    return (uint16_t)(g_theme_fg >= 0 ? g_theme_fg : def);
+}
+
 static void draw_ui(void)
 {
     static int lcd_on = 0;
@@ -602,6 +658,7 @@ static void draw_ui(void)
     pthread_mutex_unlock(&g_sub_lock);
 
     bg_reload_if_changed();
+    theme_reload_if_changed();
     bg_render();
 
     time_t now = time(NULL);
@@ -610,11 +667,11 @@ static void draw_ui(void)
     char line[128];
     snprintf(line, sizeof(line), "%02d:%02d:%02d", tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
     int tw = (int)strlen(line) * 6 * 6 - 6;
-    fb_ascii((UI_W - tw) / 2, 36, 6, 0x07FF, line);
+    fb_ascii((UI_W - tw) / 2, 36, 6, tc(0x07FF), line);
 
     snprintf(line, sizeof(line), "%04d-%02d-%02d", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday);
     int dw = (int)strlen(line) * 6 * 2 - 2;
-    fb_ascii((UI_W - dw) / 2, 100, 2, bg_active() ? 0xD69A : 0x8C71, line);
+    fb_ascii((UI_W - dw) / 2, 100, 2, tc(bg_active() ? 0xD69A : 0x8C71), line);
 
     char wifi[24], bat[24], vlab[16], st[36];
     status_wifi(wifi, sizeof(wifi));
@@ -623,25 +680,25 @@ static void draw_ui(void)
     status_sair(st, sizeof(st));
     snprintf(line, sizeof(line), "%s  %s  %s  %s", wifi, bat, vlab, st);
     int sw = (int)strlen(line) * 6 * 2 - 2;
-    fb_ascii((UI_W - sw) / 2, 128, 2, 0xBDF7, line);
+    fb_ascii((UI_W - sw) / 2, 128, 2, tc(0xBDF7), line);
 
     fb_rect(40, 164, UI_W - 80, 2, 0x2945);
 
     const char *lab = "DIALOGUE";
     int lw = (int)strlen(lab) * 6 * 1 - 1;
-    fb_ascii((UI_W - lw) / 2, 180, 1, bg_active() ? 0xBDF7 : 0x4A69, lab);
+    fb_ascii((UI_W - lw) / 2, 180, 1, tc(bg_active() ? 0xBDF7 : 0x4A69), lab);
 
     if (sub[0]) {
-        fb_subtitle(40, 216, UI_W - 80, 8, 0xFFFF, sub);
+        fb_subtitle(40, 216, UI_W - 80, 8, tc(0xFFFF), sub);
     } else {
         const char *empty = "WAITING FOR VOICE";
         int ew = (int)strlen(empty) * 6 * 2 - 2;
-        fb_ascii((UI_W - ew) / 2, 280, 2, bg_active() ? 0xBDF7 : 0x4A69, empty);
+        fb_ascii((UI_W - ew) / 2, 280, 2, tc(bg_active() ? 0xBDF7 : 0x4A69), empty);
     }
 
     const char *foot = "ZHIBAN 1X";
     int fw = (int)strlen(foot) * 6 * 2 - 2;
-    fb_ascii((UI_W - fw) / 2, 446, 2, bg_active() ? 0x8C71 : 0x4208, foot);
+    fb_ascii((UI_W - fw) / 2, 446, 2, tc(bg_active() ? 0x8C71 : 0x4208), foot);
 
     /* 音量 OSD（物理音量键/面板/语音调音量后显示约 2 秒） */
     if (g_osd_active && g_osd_vol >= 0) {
