@@ -651,6 +651,7 @@ static void bg_render(void)
  * `key_shadow 0|1`（是否加阴影）、`key_shadow_color R G B`（该区域阴影色，缺省用全局）。
  * key ∈ clock/date/status/sub/label/wait/foot/osd。
  * 兼容旧键：`fg R G B`（未单独配色的区域用它）、`subsize N`（=sub_scale，px）。
+ * 另有分隔线（STATE 上方）：`line_color R G B`、`line_thick N`（1–20）、`line_width N`（40–800）。
  * 缺失项用内置默认；每秒读内容比对，变化即生效。 */
 #define THEME_PATH BG_DIR "/theme.txt"
 #define SUB_PX_DEFAULT 42
@@ -678,6 +679,9 @@ static struct zone_cfg g_zone[Z_COUNT] = {
     {"osd",    0xFFFF, 0xFFFF, 4},
 };
 static int g_theme_fg = -1;
+static uint16_t g_line_color = 0x2945; /* 状态文字上方分隔线：颜色/高度/宽度 */
+static int g_line_thick = 2;
+static int g_line_w = UI_W - 80;
 static char g_theme_raw[1024];
 
 static uint16_t rgb565(int r, int g, int b)
@@ -729,6 +733,9 @@ static void theme_reset(void)
     g_theme_fg = -1;
     g_theme_shadow = 0x0000;
     g_shadow_col = 0x0000;
+    g_line_color = 0x2945;
+    g_line_thick = 2;
+    g_line_w = UI_W - 80;
     for (int i = 0; i < Z_COUNT; i++) {
         g_zone[i].has_color = 0;
         g_zone[i].has_scale = 0;
@@ -761,6 +768,9 @@ static void theme_reload_if_changed(void)
             int r, g, b, v;
             if (parse_rgb(line, "fg ", &r, &g, &b)) g_theme_fg = rgb565(r, g, b);
             else if (parse_rgb(line, "shadow ", &r, &g, &b)) sh = rgb565(r, g, b);
+            else if (parse_rgb(line, "line_color ", &r, &g, &b)) g_line_color = rgb565(r, g, b);
+            else if (sscanf(line, "line_thick %d", &v) == 1 && v >= 1 && v <= 20) g_line_thick = v;
+            else if (sscanf(line, "line_width %d", &v) == 1 && v >= 40 && v <= UI_W) g_line_w = v;
             else if (sscanf(line, "subsize %d", &v) == 1 && v >= 16 && v <= 64) {
                 g_zone[Z_SUB].has_scale = 1;
                 g_zone[Z_SUB].scale = v;
@@ -868,7 +878,7 @@ static void draw_ui(void)
     zone_apply(Z_STATUS);
     fb_ascii((UI_W - sw) / 2, 128, ss, zone_color(Z_STATUS), line);
 
-    fb_rect(40, 164, UI_W - 80, 2, 0x2945);
+    fb_rect((UI_W - g_line_w) / 2, 164 + (2 - g_line_thick) / 2, g_line_w, g_line_thick, g_line_color);
 
     const char *lab = st; /* 原 DIALOGUE 位置显示 STATE:xxx */
     int ls = zone_scale(Z_LABEL);

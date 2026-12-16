@@ -3861,6 +3861,9 @@ function themeDefaults(fgHex) {
     ensureThemeRows();
     var sh = $('themeShadow');
     if (sh) sh.value = '#000000';
+    $('lineColor').value = '#282828';
+    $('lineThick').value = '2';
+    $('lineWidth').value = '720';
     THEME_ZONES.forEach(function(z) {
         $('z_' + z.k + '_color').value = fgHex || z.defColor;
         $('z_' + z.k + '_scale').value = String(z.defScale);
@@ -3899,10 +3902,13 @@ async function refreshTheme() {
             m = /^(\w+)\s+(\d+)\s*$/.exec(line);
             if (m) {
                 if (m[1] === 'subsize') cfg['sub_scale'] = m[2];
-                else if (/_scale$/.test(m[1]) || /_shadow$/.test(m[1])) cfg[m[1]] = m[2];
+                else if (/_scale$/.test(m[1]) || /_shadow$/.test(m[1]) || m[1] === 'line_width' || m[1] === 'line_thick') cfg[m[1]] = m[2];
             }
         });
         $('themeShadow').value = shHex || '#000000';
+        $('lineColor').value = cfg['line_color'] || '#282828';
+        $('lineThick').value = cfg['line_thick'] || '2';
+        $('lineWidth').value = cfg['line_width'] || '720';
         THEME_ZONES.forEach(function(z) {
             var c = cfg[z.k + '_color'] || fgHex || z.defColor;
             $('z_' + z.k + '_color').value = c;
@@ -3925,6 +3931,7 @@ function randomTheme() {
         return '#' + ('000000' + Math.floor(Math.random() * 0x1000000).toString(16)).slice(-6);
     }
     $('themeShadow').value = rc();
+    $('lineColor').value = rc();
     THEME_ZONES.forEach(function(z) {
         $('z_' + z.k + '_color').value = rc();
         $('z_' + z.k + '_shcol').value = rc();
@@ -3941,6 +3948,15 @@ async function saveTheme() {
     var sh = hexToRgb($('themeShadow').value);
     if (!sh) { toast('阴影颜色格式不正确', 'error'); return; }
     var lines = ['shadow ' + sh.join(' ')];
+    var lc = hexToRgb($('lineColor').value);
+    var lt = parseInt($('lineThick').value, 10);
+    var lw = parseInt($('lineWidth').value, 10);
+    if (!lc) { toast('分隔线颜色格式不正确', 'error'); return; }
+    if (!(lt >= 1 && lt <= 20)) { toast('分隔线高度需在 1–20 之间', 'error'); return; }
+    if (!(lw >= 40 && lw <= 800)) { toast('分隔线宽度需在 40–800 之间', 'error'); return; }
+    lines.push('line_color ' + lc.join(' '));
+    lines.push('line_thick ' + lt);
+    lines.push('line_width ' + lw);
     var shHex = $('themeShadow').value.toLowerCase();
     var bad = false;
     THEME_ZONES.forEach(function(z) {

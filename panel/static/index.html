@@ -686,6 +686,12 @@
         </div>
         <p class="lab-hint" style="margin:0 0 12px">按区域分别配置文字颜色、字号、是否绘制阴影及阴影色。字号：ASCII 区域为 5×7 字模倍率（时钟默认 6 = 42px），语音字幕与等待提示为像素字号 16/24/32/42（等待提示为居中中文，字库在 SD 卡 <code>/mnt/card/fonts/</code>）。配置保存到 <code>/mnt/card/background/theme.txt</code>，launcher 每秒生效。</p>
         <div id="themeZones" class="theme-zones"></div>
+        <div class="zone-row" id="themeLineRow" style="margin-bottom:12px">
+          <span class="zone-name">分隔线</span>
+          <label>颜色 <input type="color" id="lineColor" value="#282828" onchange="previewTheme()"></label>
+          <label>高度 <input type="number" id="lineThick" min="1" max="20" value="2" style="width:64px" onchange="previewTheme()"></label>
+          <label>宽度 <input type="number" id="lineWidth" min="40" max="800" value="720" style="width:76px" onchange="previewTheme()"></label>
+        </div>
         <div class="theme-global-row">
           <label style="display:flex;align-items:center;gap:8px">默认阴影颜色 <input type="color" id="themeShadow" value="#000000" onchange="previewTheme()"></label>
           <span class="lab-hint" style="margin:0">区域阴影色与其相同则跟随默认；「阴影」勾选控制是否绘制，未勾选则完全不加阴影。</span>
@@ -857,6 +863,6 @@
   </div>
 </div>
 
-<script src="/app.js?v=87"></script>
+<script src="/app.js?v=88"></script>
 </body>
 </html>

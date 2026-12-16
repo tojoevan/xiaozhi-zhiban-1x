@@ -525,3 +525,13 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - **launcher-stub**：状态行改为仅 `WIFI:.. BAT:.. VOL:..`；`const char *lab = st;` 直接显示 `STATE:IDLE`/`STATE:LISTENING` 等，宽度按实际文本长度计算。已部署（md5 一致）。
 - **面板**（`app.js v87`）：`THEME_ZONES` 中 `label` 行名称 `DIALOGUE` → `状态文字`。
 - **实测**：抓 fb0 裁剪 y110–220 预览：状态行 `WIFI:UP  BAT:100%  VOL:8`，分隔线下方居中 `STATE:IDLE`（4 倍、白色、带阴影，沿用 `label_scale 4`）。
+
+---
+
+## 28. 分隔线颜色/高度/宽度可自定义（2026-12-16 22:55，实测）
+
+- **需求**：STATE 上方的分隔线支持自定义颜色、高度（线粗）与宽度。
+- **theme.txt 新增键**：`line_color R G B`（默认 0x2945）、`line_thick N`（1–20，默认 2）、`line_width N`（40–800，默认 720）。
+- **launcher-stub**：`g_line_color/g_line_thick/g_line_w` 全局 + theme_reset 重置；`theme_reload_if_changed()` 解析三键；绘制改 `fb_rect((UI_W-g_line_w)/2, 164+(2-g_line_thick)/2, g_line_w, g_line_thick, g_line_color)`（居中，垂直中心保持 165）。已部署 md5 一致。
+- **面板**（`app.js v88`）：themeZones 下方新增「分隔线」行（颜色取色器 + 高度 number 1–20 + 宽度 number 40–800）；refreshTheme 回显（`line_color` 经 `_color` 分支进 cfg，`line_width/line_thick` 加入整数键白名单）；saveTheme 校验范围后写 `line_color/line_thick/line_width`；themeDefaults 重置默认；randomTheme 同步随机线色。
+- **实测**：写入 `line_color 255 0 0 / line_thick 6 / line_width 300` → 抓 fb0 统计红色像素 1800 个、x 250–549（300px 居中）、y 162–167（6px 高）；随后恢复用户原主题（623B，`shadow 117 65 17` 等）。
