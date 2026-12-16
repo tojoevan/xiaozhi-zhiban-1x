@@ -683,7 +683,7 @@
             <button class="btn btn-danger btn-sm" onclick="resetTheme()">恢复默认</button>
           </div>
         </div>
-        <p class="lab-hint" style="margin:0 0 12px">按区域分别配置文字颜色、字号与是否绘制阴影。字号：ASCII 区域为 5×7 字模倍率（时钟默认 6 = 42px），语音字幕为像素字号 16/24/32/42（默认 42 与时钟一致，字库在 SD 卡 <code>/mnt/card/fonts/</code>）。配置保存到 <code>/mnt/card/background/theme.txt</code>，launcher 每秒生效。</p>
+        <p class="lab-hint" style="margin:0 0 12px">按区域分别配置文字颜色、字号与是否绘制阴影。字号：ASCII 区域为 5×7 字模倍率（时钟默认 6 = 42px），语音字幕与等待提示为像素字号 16/24/32/42（等待提示为居中中文，字库在 SD 卡 <code>/mnt/card/fonts/</code>）。配置保存到 <code>/mnt/card/background/theme.txt</code>，launcher 每秒生效。</p>
         <div id="themeZones" class="theme-zones"></div>
         <div class="theme-global-row">
           <label style="display:flex;align-items:center;gap:8px">阴影颜色 <input type="color" id="themeShadow" value="#000000" onchange="previewTheme()"></label>
@@ -856,6 +856,6 @@
   </div>
 </div>
 
-<script src="/app.js?v=82"></script>
+<script src="/app.js?v=83"></script>
 </body>
 </html>

@@ -475,3 +475,15 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - 缺省颜色保持原默认（日期/标签/等待/页脚仍随背景图是否存在取亮/暗两套默认色）；未配置 `key_shadow` 时默认跟随背景图（有背景图才加阴影）；`key_color` 缺省时若配置了旧 `fg` 仍沿用 `fg`。
 - **launcher-stub**：`zone_color/zone_scale/zone_shadow` + `g_draw_shadow` 按区域控制阴影绘制（`fb_ascii`/`fb_glyph_n`/`fb_subtitle` 统一看该开关），各区域用自己字号计算居中宽度与字幕行数/行高；音量 OSD 维持原样。
 - **实测**：写入测试主题（时钟 4 倍橙色带阴影、日期/状态 1 倍绿/白无阴影、字幕 32px、DIALOGUE 红 2 倍、页脚绿 3 倍带蓝影）→ 日志 `theme loaded fg=-1 sh=31 sub=32 clock=4/1` + `gb font loaded px=32` → 抓 fb0 各区域分别生效；已恢复用户原主题（`fg 255 255 255` / `shadow 92 92 92`）并清理测试文件。
+
+---
+
+## 23. 空闲提示语改为居中中文提示（2026-12-16 22:05–22:08，实测）
+
+- **需求**：无字幕时显示的等待提示由 `WAITING FOR VOICE` 改为居中显示「点按顶部触摸或智伴智伴语音唤醒」。
+- **launcher-stub**：
+  - 新增 `fb_text_center(y0,y1,color,px,s)`：按 UTF-8 计算字宽（中文=px、ASCII=6×ceil(px/7)），水平居中、在 `[y0,y1)` 区垂直居中，经 `fb_subtitle` 单行绘制（沿用区域颜色/阴影）。
+  - 空闲分支用 `点按顶部触摸或智伴智伴语音唤醒` 调用 `fb_text_center(216,440, zone_color(Z_WAIT), zone_scale(Z_WAIT), hint)`。
+  - 等待提示 `Z_WAIT` 字号改为像素字号（16–64，默认 32），与其他 px 区域一样用 SD 卡字库；`gb_ensure` 按当前显示内容加载 `sub` 或 `wait` 对应字号字库（启动时加载 wait）。
+- **面板**（`app.js v83`）：等待提示行字号选项改为 16/24/32/42px（与字幕一致），说明文字同步。
+- **实测**：部署后抓 fb0 预览：空闲状态下居中显示「点按顶部触摸或智伴智伴语音唤醒」（32px、白色、带阴影，与当前主题配色一致）；设备原 theme.txt 中 `wait_scale 2` 已改为 `32`（旧值不在新范围内会自动回退默认 32）。日志 `gb font loaded px=32`、`theme loaded ... sub=42 clock=6/1`。

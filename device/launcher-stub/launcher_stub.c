@@ -343,6 +343,26 @@ static int fb_subtitle(int x0, int y0, int max_w, int max_lines, uint16_t color,
     return line;
 }
 
+/* 居中单行中文提示：水平/垂直居中于 [y0,y1) 区域 */
+static void fb_text_center(int y0, int y1, uint16_t color, int px, const char *s)
+{
+    if (!g_fb || !s || !s[0]) return;
+    int s_ascii = (px + 3) / 7;
+    if (s_ascii < 1) s_ascii = 1;
+    int w = 0;
+    const unsigned char *p = (const unsigned char *)s;
+    while (*p) {
+        uint32_t cp = utf8_next(&p);
+        w += (cp < 0x80) ? 6 * s_ascii : px;
+    }
+    int x = (UI_W - w) / 2;
+    if (x < 8) x = 8;
+    int lh = sub_line_h(px);
+    int y = y0 + ((y1 - y0) - lh) / 2;
+    if (y < y0) y = y0;
+    fb_subtitle(x, y, w + 4, 1, color, px, s);
+}
+
 /* ---- system status helpers ---- */
 static int read_trim(const char *path, char *out, int n)
 {
@@ -649,7 +669,7 @@ static struct zone_cfg g_zone[Z_COUNT] = {
     {"status", 0xBDF7, 0xBDF7, 2},
     {"sub",    0xFFFF, 0xFFFF, 42},
     {"label",  0x4A69, 0xBDF7, 1},
-    {"wait",   0x4A69, 0xBDF7, 2},
+    {"wait",   0x4A69, 0xBDF7, 32},
     {"foot",   0x4208, 0x8C71, 2},
 };
 static int g_theme_fg = -1;
@@ -736,7 +756,8 @@ static void theme_reload_if_changed(void)
                     snprintf(k, sizeof(k), "%s_scale", g_zone[i].key);
                     m = (int)strlen(k);
                     if (strncmp(line, k, (size_t)m) == 0 && sscanf(line + m, "%d", &v) == 1) {
-                        int lo = (i == Z_SUB) ? 16 : 1, hi = (i == Z_SUB) ? 64 : 8;
+                        int is_px = (i == Z_SUB || i == Z_WAIT);
+                        int lo = is_px ? 16 : 1, hi = is_px ? 64 : 8;
                         if (v >= lo && v <= hi) {
                             g_zone[i].has_scale = 1;
                             g_zone[i].scale = v;
@@ -788,7 +809,7 @@ static void draw_ui(void)
 
     bg_reload_if_changed();
     theme_reload_if_changed();
-    gb_ensure(zone_scale(Z_SUB));
+    gb_ensure(zone_scale(sub[0] ? Z_SUB : Z_WAIT));
     bg_render();
 
     time_t now = time(NULL);
@@ -834,11 +855,9 @@ static void draw_ui(void)
         g_draw_shadow = zone_shadow(Z_SUB);
         fb_subtitle(40, 216, UI_W - 80, max_lines, zone_color(Z_SUB), px, sub);
     } else {
-        const char *empty = "WAITING FOR VOICE";
-        int ws = zone_scale(Z_WAIT);
-        int ew = (int)strlen(empty) * 6 * ws - ws;
+        const char *hint = "点按顶部触摸或智伴智伴语音唤醒";
         g_draw_shadow = zone_shadow(Z_WAIT);
-        fb_ascii((UI_W - ew) / 2, 280, ws, zone_color(Z_WAIT), empty);
+        fb_text_center(216, 440, zone_color(Z_WAIT), zone_scale(Z_WAIT), hint);
     }
 
     const char *foot = "ZHIBAN 1X";
@@ -918,7 +937,7 @@ int main(int argc, char **argv)
     signal(SIGPIPE, SIG_IGN);
 
     bg_mkdir_if_card();
-    gb_ensure(zone_scale(Z_SUB));
+    gb_ensure(zone_scale(Z_WAIT));
     g_sub[0] = 0;
     vol_osd_poll();
     draw_ui();
