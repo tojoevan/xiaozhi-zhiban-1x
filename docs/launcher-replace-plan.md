@@ -408,3 +408,22 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - 收到服务端 hello 后、转入 Listening 之前：仅 `session_wake_type==1` 时发送 detect（text=`智伴智伴`），语音唤醒不重复发，避免双回复。
 - **实测**：注入 0x39（Idle）→ 日志 `发送唤醒检测: text=智伴智伴` → `TTS sentence_start: text='我在呢！'` / `'有什么我可以帮你的吗？'` → 播完回 Listening；再次注入 0x39 → `当前 Listening, 关闭会话` → Cleaning → Idle 正常。`status version=4.2.6`。
 - 附：设备上注入 0x39 的 mq_open 系统调用要用队列名 `sair_mq`（内核会自己加 `/`，传 `/sair_mq` 返回 EACCES）；本次测试工具已删。
+
+---
+
+## 18. SD 卡背景图片与面板设备管理配置（2026-12-16 21:15–21:27，实测）
+
+- **目标**：SD 卡 `/mnt/card/background/` 放背景图，launcher stub 存在时显示，不存在回退默认深色；控制台「设备管理」可上传/更换/恢复默认。
+- **图片预处理**：测试图 2275×1280 → 等比缩放 853×480 后居中裁 800×480，存为 24 位 BMP（1,152,054B，md5 `70f5104c…`）。设备路径 `/mnt/card/background/bg.bmp`，上传走 `/api/upload?path=/mnt/card/background`（X-Filename: bg.bmp）。
+- **launcher-stub 改动**（`device/launcher-stub/launcher_stub.c`）：
+  - `bg_reload_if_changed()`：启动/每秒 stat `/mnt/card/background/bg.bmp`，mtime/size 变化则 mmap 新文件（旧映射 munmap），校验 `BM` + DIB≥40 + 24/32bpp + BI_RGB，支持 top-down/bottom-up；支持任意尺寸按最近邻缩放到 800×480（同尺寸直通）；文件缺失/格式错回退 `0x0841` 深色填充。
+  - `bg_render()`：按 fb 旋转映射整屏写 RGB565（`px=479-y, py=x`），无背景时等价原 `fb_fill`；不额外占堆内存（mmap 只读）。
+  - `bg_mkdir_if_card()`：启动及 ui_thread 每 5s 检查 `/mnt/card` 存在则 `mkdir /mnt/card/background`；面板上传目录不再依赖手工建目录。
+  - 有背景时文字加 1–2px 黑色阴影，并提亮 DATE/DIALOGUE/WAITING/页脚颜色，保证亮色图上可读。
+- **面板改动**（`panel/static/index.html` / `app.js` 78 / `style.css` 53）：
+  - 「设备管理」新增「背景图片」卡：`bgStatus` 显示已启用/未设置；`bgPreview` 经 `/api/files/download?path=/mnt/card/background/bg.bmp` 直接预览 BMP；「刷新 / 上传背景 / 恢复默认」。
+  - 纯前端 `imageFileToBmp()`：canvas cover 居中裁剪到 800×480 → 生成标准 24 位 bottom-up BMP（`Blob`），FormData POST `/api/files/upload?path=/mnt/card/background`（服务端代理转 `/api/upload`）写为 `bg.bmp`。
+  - 「恢复默认」走 `/api/files/download` DELETE 删除 `bg.bmp`。
+- **实测**：
+  - stub 日志 `background loaded w=800 h=480 bpp=24 topdown=0 size=1152054`；读 fb0 双页转 PNG：背景+时钟/状态/阴影文字正常（21:25，BAT:100% 充电中）。
+  - 面板代理：列表/下载（md5 一致）/multipart 上传/删除均通；删除后 1s 内日志 `background absent, use default`，再从面板 API 上传后日志 `background loaded ...` 并刷新屏显；已清理 `/var/upgrade/fb.raw` 和临时测试文件。

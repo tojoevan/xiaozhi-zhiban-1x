@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>小智 · 智伴</title>
-<link rel="stylesheet" href="/style.css?v=52">
+<link rel="stylesheet" href="/style.css?v=53">
 </head>
 <body class="light">
 <canvas id="particles"></canvas>
@@ -634,6 +634,24 @@
         </div>
       </section>
 
+      <section class="card" id="backgroundCard">
+        <div class="card-header">
+          <h2>背景图片</h2>
+          <div class="card-actions">
+            <span id="bgStatus" class="process-summary"></span>
+            <button class="btn btn-ghost btn-sm" onclick="refreshBackground()">刷新</button>
+            <button class="btn btn-accent btn-sm" onclick="triggerBgUpload()">上传背景</button>
+            <button class="btn btn-danger btn-sm" onclick="removeBackground()">恢复默认</button>
+            <input type="file" id="bgUploadFile" class="file-input" accept="image/*" onchange="doBgUpload()">
+          </div>
+        </div>
+        <p class="lab-hint" style="margin:0 0 12px">上传图片将自动居中裁剪为 800×480，并保存到 SD 卡 <code>/mnt/card/background/bg.bmp</code>；launcher 每秒检测并切换，删除文件即恢复默认深色背景。</p>
+        <div class="bg-preview-wrap" id="bgPreviewWrap">
+          <img id="bgPreview" class="bg-preview" alt="当前背景" style="display:none">
+          <div id="bgEmpty" class="empty-state">未设置背景图片（使用默认深色背景）</div>
+        </div>
+      </section>
+
       <section class="card" id="memProbeCard">
         <div class="card-header">
           <h2>内存探针</h2>
@@ -812,6 +830,6 @@
   </div>
 </div>
 
-<script src="/app.js?v=77"></script>
+<script src="/app.js?v=78"></script>
 </body>
 </html>

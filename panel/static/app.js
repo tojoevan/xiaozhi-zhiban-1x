@@ -341,7 +341,7 @@ function switchTab(name) {
     moveDeviceCards(name === 'device'); /* 进程+文件卡在控制面板/设备页签间共享 */
     if (name === 'classic' || name === 'assistant' || name === 'device') requestAnimationFrame(updateViewportHeight);
     if (name === 'connect') { loadHostHistory(); syncConnectTabBtn(); }
-    if (name === 'device') { refreshSdcard(); refreshMemProbe(); }
+    if (name === 'device') { refreshSdcard(); refreshBackground(); refreshMemProbe(); }
     syncLogStreams(); /* 日志卡只在 classic 页签, 离开就断流, 回来再连 */
 }
 
@@ -3681,6 +3681,127 @@ async function doSdcardUpload() {
         else toast('上传失败: ' + (data.error || ''), 'error');
     } catch (e) { toast('上传失败', 'error'); }
     fileInput.value = '';
+}
+
+/* ---- 背景图片配置（设备管理）：裁剪为 800×480 BMP 上传到 SD 卡 /mnt/card/background/bg.bmp ---- */
+var BG_DIR = '/mnt/card/background';
+var BG_PATH = BG_DIR + '/bg.bmp';
+
+async function refreshBackground() {
+    var st = $('bgStatus'), img = $('bgPreview'), empty = $('bgEmpty');
+    if (!st || !img) return;
+    if (!S.wl.connected) {
+        st.textContent = '未连接';
+        img.style.display = 'none';
+        if (empty) empty.style.display = '';
+        return;
+    }
+    var r = await api('/api/files?path=' + encodeURIComponent(BG_DIR) + '&_t=' + Date.now());
+    var d = r.data || r;
+    var files = (d && d.files) || [];
+    var exists = false;
+    files.forEach(function(f) { if (!f.is_dir && f.name === 'bg.bmp') exists = true; });
+    if (exists) {
+        st.textContent = '已启用 · SD卡 ' + BG_PATH;
+        img.onerror = function() { img.style.display = 'none'; if (empty) { empty.textContent = '背景预览加载失败'; empty.style.display = ''; } };
+        img.style.display = 'block';
+        img.src = '/api/files/download?path=' + encodeURIComponent(BG_PATH) + '&_t=' + Date.now();
+        if (empty) empty.style.display = 'none';
+    } else {
+        st.textContent = r.error ? ('读取失败: ' + r.error) : '未设置（默认背景）';
+        img.style.display = 'none';
+        if (empty) { empty.textContent = '未设置背景图片（使用默认深色背景）'; empty.style.display = ''; }
+    }
+}
+
+function triggerBgUpload() { $('bgUploadFile').click(); }
+
+function imageFileToBmp(file) {
+    return new Promise(function(resolve, reject) {
+        var url = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function() {
+            try {
+                var W = 800, H = 480;
+                var c = document.createElement('canvas');
+                c.width = W; c.height = H;
+                var ctx = c.getContext('2d');
+                /* cover 居中裁剪，避免拉伸变形 */
+                var s = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+                var sw = W / s, sh = H / s;
+                ctx.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, 0, 0, W, H);
+                var data = ctx.getImageData(0, 0, W, H).data;
+                var rowSize = (W * 3 + 3) & ~3;
+                var fileSize = 54 + rowSize * H;
+                var buf = new ArrayBuffer(fileSize);
+                var dv = new DataView(buf), u8 = new Uint8Array(buf);
+                u8[0] = 0x42; u8[1] = 0x4D;
+                dv.setUint32(2, fileSize, true);
+                dv.setUint32(10, 54, true);
+                dv.setUint32(14, 40, true);
+                dv.setInt32(18, W, true);
+                dv.setInt32(22, H, true);
+                dv.setUint16(26, 1, true);
+                dv.setUint16(28, 24, true);
+                dv.setUint32(30, 0, true);
+                dv.setUint32(34, rowSize * H, true);
+                dv.setUint32(38, 2835, true);
+                dv.setUint32(42, 2835, true);
+                var off = 54;
+                for (var y = H - 1; y >= 0; y--) {
+                    var p = 54 + off;
+                    for (var x = 0; x < W; x++) {
+                        var si = (y * W + x) * 4;
+                        u8[p++] = data[si + 2];
+                        u8[p++] = data[si + 1];
+                        u8[p++] = data[si];
+                    }
+                    off += rowSize;
+                }
+                resolve(new Blob([buf], { type: 'image/bmp' }));
+            } catch (e) {
+                reject(e);
+            } finally {
+                URL.revokeObjectURL(url);
+            }
+        };
+        img.onerror = function() { URL.revokeObjectURL(url); reject(new Error('无法读取图片')); };
+        img.src = url;
+    });
+}
+
+async function doBgUpload() {
+    var input = $('bgUploadFile');
+    if (!input || !input.files.length) return;
+    var file = input.files[0];
+    toast('正在处理并上传背景...', 'info');
+    try {
+        var bmp = await imageFileToBmp(file);
+        var fd = new FormData();
+        fd.append('file', bmp, 'bg.bmp');
+        var res = await fetch('/api/files/upload?path=' + encodeURIComponent(BG_DIR), { method: 'POST', body: fd });
+        var data = await res.json();
+        if (data.ok) {
+            toast('背景已上传，屏幕将在 1 秒内切换', 'success');
+            refreshBackground();
+        } else {
+            toast('上传失败: ' + (data.error || '未知错误'), 'error');
+        }
+    } catch (e) {
+        toast('处理图片失败: ' + (e.message || e), 'error');
+    }
+    input.value = '';
+}
+
+async function removeBackground() {
+    if (!await showConfirm('确定恢复默认背景？将删除 SD 卡 ' + BG_PATH, { danger: true })) return;
+    var r = await api('/api/files/download?path=' + encodeURIComponent(BG_PATH), { method: 'DELETE' });
+    if (r.ok || !r.error) {
+        toast('已恢复默认背景', 'success');
+        refreshBackground();
+    } else {
+        toast('删除失败: ' + (r.error || ''), 'error');
+    }
 }
 
 // ==================== Diagnostics ====================

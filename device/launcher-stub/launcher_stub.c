@@ -191,6 +191,23 @@ static void fb_rect(int x, int y, int w, int h, uint16_t color)
             fb_px(xx, yy, color);
 }
 
+static int bg_active(void);
+
+static void fb_ascii_glyph(const struct glyph *g, int x, int y, int scale, uint16_t color)
+{
+    for (int row = 0; row < 7; row++) {
+        uint8_t bits = g->rows[row];
+        for (int col = 0; col < 5; col++) {
+            if (bits & (1 << (4 - col))) {
+                int px = x + col * scale, py = y + row * scale;
+                for (int dy = 0; dy < scale; dy++)
+                    for (int dx = 0; dx < scale; dx++)
+                        fb_px(px + dx, py + dy, color);
+            }
+        }
+    }
+}
+
 static void fb_ascii(int x, int y, int scale, uint16_t color, const char *s)
 {
     if (!g_fb) return;
@@ -202,17 +219,12 @@ static void fb_ascii(int x, int y, int scale, uint16_t color, const char *s)
             if (g_font[i].c == ch) { g = &g_font[i]; break; }
         }
         if (g) {
-            for (int row = 0; row < 7; row++) {
-                uint8_t bits = g->rows[row];
-                for (int col = 0; col < 5; col++) {
-                    if (bits & (1 << (4 - col))) {
-                        int px = x + col * scale, py = y + row * scale;
-                        for (int dy = 0; dy < scale; dy++)
-                            for (int dx = 0; dx < scale; dx++)
-                                fb_px(px + dx, py + dy, color);
-                    }
-                }
+            /* 有背景图时加 1-2px 黑色阴影，保证亮色背景上可读 */
+            if (bg_active()) {
+                int so = (scale >= 4) ? 2 : 1;
+                fb_ascii_glyph(g, x + so, y + so, scale, 0x0000);
             }
+            fb_ascii_glyph(g, x, y, scale, color);
         }
         x += 6 * scale;
     }
@@ -233,7 +245,7 @@ static uint32_t utf8_next(const unsigned char **pp)
     return '?';
 }
 
-static void fb_glyph16(int x, int y, uint16_t color, const uint8_t *b)
+static void fb_glyph16_draw(int x, int y, uint16_t color, const uint8_t *b)
 {
     for (int row = 0; row < 16; row++) {
         uint16_t bits = ((uint16_t)b[row * 2] << 8) | b[row * 2 + 1];
@@ -241,6 +253,12 @@ static void fb_glyph16(int x, int y, uint16_t color, const uint8_t *b)
             if (bits & (1 << (15 - col)))
                 fb_px(x + col, y + row, color);
     }
+}
+
+static void fb_glyph16(int x, int y, uint16_t color, const uint8_t *b)
+{
+    if (bg_active()) fb_glyph16_draw(x + 1, y + 1, 0x0000, b);
+    fb_glyph16_draw(x, y, color, b);
 }
 
 static int fb_subtitle(int x0, int y0, int max_w, int max_lines, uint16_t color, const char *s)
@@ -446,6 +464,115 @@ static void status_volume(char *out, int n)
     else snprintf(out, n, "VOL:%d", v);
 }
 
+/* ---- SD background image: /mnt/card/background/bg.bmp (800x480 24/32bpp BMP) ----
+ * mmap 读取避免占堆内存；每秒检查文件 mtime，面板上传/删除后自动切换，
+ * 文件不存在或格式不支持时回退默认深色背景。 */
+#define BG_DIR "/mnt/card/background"
+#define BG_PATH BG_DIR "/bg.bmp"
+static void *g_bg_map = NULL;
+static size_t g_bg_map_size = 0;
+static const uint8_t *g_bg_px = NULL;
+static int g_bg_w = 0, g_bg_h = 0, g_bg_bpp = 0, g_bg_topdown = 0, g_bg_stride = 0;
+static off_t g_bg_mtime = 0;
+static off_t g_bg_size = -1;
+
+static int bg_active(void) { return g_bg_map != NULL; }
+
+static uint32_t rd32le(const uint8_t *p)
+{
+    uint32_t v;
+    memcpy(&v, p, 4);
+    return v;
+}
+
+static int rd16le(const uint8_t *p)
+{
+    return (int)p[0] | ((int)p[1] << 8);
+}
+
+static void bg_unload(void)
+{
+    if (g_bg_map) {
+        munmap(g_bg_map, g_bg_map_size);
+        g_bg_map = NULL;
+    }
+    g_bg_map_size = 0;
+    g_bg_px = NULL;
+    g_bg_w = g_bg_h = g_bg_bpp = g_bg_stride = 0;
+}
+
+static void bg_mkdir_if_card(void)
+{
+    if (access("/mnt/card", F_OK) == 0)
+        mkdir(BG_DIR, 0755);
+}
+
+static void bg_reload_if_changed(void)
+{
+    struct stat st;
+    if (stat(BG_PATH, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 54) {
+        if (g_bg_map) {
+            bg_unload();
+            g_bg_size = -1;
+            logmsg("background absent, use default");
+        }
+        return;
+    }
+    if (g_bg_map && st.st_mtime == g_bg_mtime && st.st_size == g_bg_size)
+        return;
+    bg_unload();
+    int fd = open(BG_PATH, O_RDONLY);
+    if (fd < 0) { g_bg_size = -1; return; }
+    void *m = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (m == MAP_FAILED) { g_bg_size = -1; logmsg("background mmap fail errno=%d", errno); return; }
+    const uint8_t *p = (const uint8_t *)m;
+    if (memcmp(p, "BM", 2) != 0) { munmap(m, (size_t)st.st_size); g_bg_size = -1; return; }
+    uint32_t data_off = rd32le(p + 10);
+    uint32_t dib = rd32le(p + 14);
+    int32_t w = (int32_t)rd32le(p + 18);
+    int32_t h = (int32_t)rd32le(p + 22);
+    int bpp = rd16le(p + 28);
+    uint32_t comp = rd32le(p + 30);
+    int topdown = h < 0;
+    if (h < 0) h = -h;
+    int bytes = bpp / 8;
+    int stride = ((w * bytes + 3) & ~3);
+    if (dib < 40 || w <= 0 || h <= 0 || (bpp != 24 && bpp != 32) || comp != 0 ||
+        data_off < 54 || (uint64_t)data_off + (uint64_t)stride * (uint64_t)h > (uint64_t)st.st_size) {
+        logmsg("background bad bmp w=%d h=%d bpp=%d comp=%u size=%lld", w, h, bpp, comp, (long long)st.st_size);
+        munmap(m, (size_t)st.st_size);
+        g_bg_size = -1;
+        return;
+    }
+    g_bg_map = m;
+    g_bg_map_size = (size_t)st.st_size;
+    g_bg_px = p + data_off;
+    g_bg_w = w; g_bg_h = h; g_bg_bpp = bpp; g_bg_topdown = topdown; g_bg_stride = stride;
+    g_bg_mtime = st.st_mtime;
+    g_bg_size = st.st_size;
+    logmsg("background loaded w=%d h=%d bpp=%d topdown=%d size=%lld", w, h, bpp, topdown, (long long)st.st_size);
+}
+
+/* 整屏绘制背景(横屏逻辑 800x480 -> 物理 fb 旋转)，无背景时填充默认色 */
+static void bg_render(void)
+{
+    if (!g_fb) return;
+    if (!g_bg_map || !g_bg_px) { fb_fill(0x0841); return; }
+    int bytes = g_bg_bpp / 8;
+    for (int y = 0; y < UI_H; y++) {
+        int sy = (g_bg_h == UI_H) ? y : (int)((long long)y * g_bg_h / UI_H);
+        const uint8_t *row = g_bg_px + (off_t)(g_bg_topdown ? sy : (g_bg_h - 1 - sy)) * g_bg_stride;
+        int px = FB_PHYS_W - 1 - y;
+        for (int x = 0; x < UI_W; x++) {
+            int sx = (g_bg_w == UI_W) ? x : (int)((long long)x * g_bg_w / UI_W);
+            const uint8_t *q = row + sx * bytes;
+            uint16_t c = (uint16_t)(((q[2] & 0xF8) << 8) | ((q[1] & 0xFC) << 3) | (q[0] >> 3));
+            g_fb[x * FB_PHYS_W + px] = c;
+        }
+    }
+}
+
 static void draw_ui(void)
 {
     static int lcd_on = 0;
@@ -474,7 +601,8 @@ static void draw_ui(void)
     g_sub_dirty = 0;
     pthread_mutex_unlock(&g_sub_lock);
 
-    fb_fill(0x0841);
+    bg_reload_if_changed();
+    bg_render();
 
     time_t now = time(NULL);
     struct tm tmv;
@@ -486,7 +614,7 @@ static void draw_ui(void)
 
     snprintf(line, sizeof(line), "%04d-%02d-%02d", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday);
     int dw = (int)strlen(line) * 6 * 2 - 2;
-    fb_ascii((UI_W - dw) / 2, 100, 2, 0x8C71, line);
+    fb_ascii((UI_W - dw) / 2, 100, 2, bg_active() ? 0xD69A : 0x8C71, line);
 
     char wifi[24], bat[24], vlab[16], st[36];
     status_wifi(wifi, sizeof(wifi));
@@ -501,19 +629,19 @@ static void draw_ui(void)
 
     const char *lab = "DIALOGUE";
     int lw = (int)strlen(lab) * 6 * 1 - 1;
-    fb_ascii((UI_W - lw) / 2, 180, 1, 0x4A69, lab);
+    fb_ascii((UI_W - lw) / 2, 180, 1, bg_active() ? 0xBDF7 : 0x4A69, lab);
 
     if (sub[0]) {
         fb_subtitle(40, 216, UI_W - 80, 8, 0xFFFF, sub);
     } else {
         const char *empty = "WAITING FOR VOICE";
         int ew = (int)strlen(empty) * 6 * 2 - 2;
-        fb_ascii((UI_W - ew) / 2, 280, 2, 0x4A69, empty);
+        fb_ascii((UI_W - ew) / 2, 280, 2, bg_active() ? 0xBDF7 : 0x4A69, empty);
     }
 
     const char *foot = "ZHIBAN 1X";
     int fw = (int)strlen(foot) * 6 * 2 - 2;
-    fb_ascii((UI_W - fw) / 2, 446, 2, 0x4208, foot);
+    fb_ascii((UI_W - fw) / 2, 446, 2, bg_active() ? 0x8C71 : 0x4208, foot);
 
     /* 音量 OSD（物理音量键/面板/语音调音量后显示约 2 秒） */
     if (g_osd_active && g_osd_vol >= 0) {
@@ -556,7 +684,9 @@ static void *ui_thread(void *arg)
 {
     (void)arg;
     time_t last_sec = 0;
+    int ticks = 0;
     while (g_run) {
+        if ((ticks++ % 25) == 0) bg_mkdir_if_card();
         int vchg = vol_osd_poll();
         time_t now = time(NULL);
         if (now != last_sec || g_sub_dirty || vchg) {
@@ -583,6 +713,7 @@ int main(int argc, char **argv)
     signal(SIGPIPE, SIG_IGN);
 
     gb_open();
+    bg_mkdir_if_card();
     g_sub[0] = 0;
     vol_osd_poll();
     draw_ui();

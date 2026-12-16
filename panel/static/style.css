@@ -1758,3 +1758,7 @@ body {
 .radio-name { color: var(--text-primary); font-weight: 600; }
 .radio-meta { color: var(--text-muted); flex: 1; }
 .radio-tag { color: var(--success); font-size: 11px; white-space: nowrap; }
+
+/* ---- 设备管理 · 背景图片卡 (2026-12-16) ---- */
+.bg-preview-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.bg-preview { width: 100%; max-width: 480px; aspect-ratio: 5 / 3; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border-color); background: #0a0a0a; }
