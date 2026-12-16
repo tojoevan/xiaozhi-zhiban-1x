@@ -509,3 +509,10 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - **launcher-stub**：`g_shadow_col` 拆为「当前区域生效色」+ `g_theme_shadow`（全局默认）；`zone_cfg` 加 `shcol/has_shcol`；新增 `zone_shadow_color(z)`（区域色优先，否则全局）与 `zone_apply(z)`（同时设置 `g_draw_shadow` 与 `g_shadow_col`），draw_ui 各区域改调 `zone_apply(Z_X)`。
 - **面板**（`app.js v85`）：每个区域行加「阴影色」取色器；回显 `区域_shadow_color || 全局 shadow`；保存时仅当区域阴影色 ≠ 默认阴影色才写入 `<key>_shadow_color`（相同即跟随默认）。顶部全局改为「默认阴影颜色」。
 - **实测**：部署 launcher stub（md5 一致）→ 写入 `clock_shadow_color 255 0 0` / `status_shadow_color 0 255 255` / `wait_shadow_color 0 0 255`（其余沿用全局 6 127 8）→ 日志 `theme loaded fg=-1 sh=993 sub=16 clock=6/1`，抓 fb0 统计：时钟区红影 332px、状态行青影 202px、等待提示蓝影 1219px、日期区无红/蓝（沿用全局深绿影）→ 恢复用户原 theme.txt 并清理 /var/upgrade/fb.raw。
+
+---
+
+## 26. 面板「随机配色」按钮（2026-12-16 22:37，盲盒）
+
+- **需求**：「保存配色」左侧加「随机配色」按钮，随机生成文字大小、文字颜色与阴影颜色。
+- **面板**（`app.js v86` / `index.html`）：`randomTheme()` 为全局默认阴影色、每个区域的文字色/阴影色随机生成 `#rrggbb`，字号从该区域现有下拉选项（ASCII 倍率或 16/24/32/42）中随机抽取；只填充表单不自动写入，点「保存配色」后生效。

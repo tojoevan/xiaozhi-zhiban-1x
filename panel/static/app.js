@@ -3919,6 +3919,23 @@ async function refreshTheme() {
     }
 }
 
+function randomTheme() {
+    ensureThemeRows();
+    function rc() {
+        return '#' + ('000000' + Math.floor(Math.random() * 0x1000000).toString(16)).slice(-6);
+    }
+    $('themeShadow').value = rc();
+    THEME_ZONES.forEach(function(z) {
+        $('z_' + z.k + '_color').value = rc();
+        $('z_' + z.k + '_shcol').value = rc();
+        var sel = $('z_' + z.k + '_scale');
+        var opts = Array.prototype.map.call(sel.options, function(o) { return o.value; });
+        sel.value = opts[Math.floor(Math.random() * opts.length)];
+    });
+    previewTheme();
+    toast('已随机生成配色与字号，点击「保存配色」生效', 'success');
+}
+
 async function saveTheme() {
     ensureThemeRows();
     var sh = hexToRgb($('themeShadow').value);
