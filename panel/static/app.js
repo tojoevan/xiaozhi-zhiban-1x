@@ -326,7 +326,7 @@ function resolveConfirm(result) {
 /* 顶层页签切换: 只切 section 的 hidden, 不碰原有 wired/wireless
  * 状态机、轮询和日志逻辑。切回原页时重算 viewport 高度(它原本由 applyMode 驱动) */
 function switchTab(name) {
-    var tabs = ['connect', 'kernel', 'assistant', 'device', 'classic'];
+    var tabs = ['connect', 'kernel', 'assistant', 'device', 'custom', 'classic'];
     if (tabs.indexOf(name) < 0) name = 'connect';
     S.tab = name;
     tabs.forEach(function(t) {
@@ -339,9 +339,10 @@ function switchTab(name) {
     moveSharedCards(name === 'kernel'); /* 面板内核+插件卡在控制面板/内核页签间共享 */
     moveAssistantCards(name === 'assistant'); /* 语音助手+自检卡在控制面板/助手页签间共享 */
     moveDeviceCards(name === 'device'); /* 进程+文件卡在控制面板/设备页签间共享 */
-    if (name === 'classic' || name === 'assistant' || name === 'device') requestAnimationFrame(updateViewportHeight);
+    if (name === 'classic' || name === 'assistant' || name === 'device' || name === 'custom') requestAnimationFrame(updateViewportHeight);
     if (name === 'connect') { loadHostHistory(); syncConnectTabBtn(); }
-    if (name === 'device') { refreshSdcard(); refreshBackground(); refreshTheme(); refreshMemProbe(); }
+    if (name === 'device') { refreshSdcard(); refreshMemProbe(); }
+    if (name === 'custom') { refreshBackground(); refreshTheme(); }
     syncLogStreams(); /* 日志卡只在 classic 页签, 离开就断流, 回来再连 */
 }
 

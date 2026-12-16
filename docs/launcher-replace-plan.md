@@ -453,3 +453,11 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - **面板「文字配色与字号」卡**（`app.js v80`）：新增「字幕字号」下拉（16/24/32/42 与时钟一致），随颜色一起保存/回显。
 - **实测**：默认无 `subsize` → `gb font loaded px=42`，注入字幕 42px 逐字显示正常、与时钟同高；`subsize 32` → `theme loaded ... subsize=32` + `gb font loaded px=32`，抓 fb0 显示 32px 字幕正常；恢复原 theme.txt 后回到 42px。
 - 补充（21:48）：16px 字库也上传到 SD 卡 `/mnt/card/fonts/gb2312_16.bin`（297820B，md5 975ba86d…），SD 卡现含 16/24/32/42px 全套，旧设备/无 16px 字库时可从 SD 回退使用。
+
+---
+
+## 21. 面板新增「自定义控制台」页签（2026-12-16 21:55，已部署本地面板）
+
+- 顶部页签在「设备管理」后新增 `自定义控制台`（`tabCustom`），将原设备管理中的「背景图片」（`backgroundCard`）、「文字配色与字号」（`themeCard`）两张配置卡迁入新页签。
+- 设备管理保留进程管理/文件管理卡、SD 卡文件管理（`sdcardCard`）与内存探针（`memProbeCard`）。
+- `switchTab` 顶部 tabs 列表加入 `custom`；切到自定义控制台时刷新背景与配色回显，切到设备管理只刷新 SD 卡与内存探针；`app.js v81`。

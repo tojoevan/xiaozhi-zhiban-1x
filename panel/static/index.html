@@ -32,6 +32,7 @@
     <button class="top-tab" id="tabBtnKernel" role="tab" aria-selected="false" aria-controls="tabKernel" onclick="switchTab('kernel')">内核管理</button>
     <button class="top-tab" id="tabBtnAssistant" role="tab" aria-selected="false" aria-controls="tabAssistant" onclick="switchTab('assistant')">助手管理</button>
     <button class="top-tab" id="tabBtnDevice" role="tab" aria-selected="false" aria-controls="tabDevice" onclick="switchTab('device')">设备管理</button>
+    <button class="top-tab" id="tabBtnCustom" role="tab" aria-selected="false" aria-controls="tabCustom" onclick="switchTab('custom')">自定义控制台</button>
     <button class="top-tab" id="tabBtnClassic" role="tab" aria-selected="false" aria-controls="tabClassic" onclick="switchTab('classic')">控制面板</button>
   </div>
 
@@ -634,6 +635,26 @@
         </div>
       </section>
 
+      <section class="card" id="memProbeCard">
+        <div class="card-header">
+          <h2>内存探针</h2>
+          <div class="card-actions">
+            <span id="memProbeTime" class="process-summary"></span>
+            <button class="btn btn-ghost btn-sm" onclick="refreshMemProbe(true)">刷新</button>
+          </div>
+        </div>
+        <p class="lab-hint">助手每 60 秒采样一次（系统内存 + 自身堆），写入设备 /var/upgrade/.mem_probe.log。<b>最大连续块</b>是当前能一次分配到的最大连续内存，低于 128KB 时大块分配会走同步回收（整机卡顿）。</p>
+        <div id="memProbeGrid" class="mem-probe-grid">
+          <div class="empty-state">连接设备后显示</div>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ==================== 自定义控制台（第五页签：背景图 / 文字配色与字号） ==================== -->
+  <section class="tab-view" id="tabCustom" role="tabpanel" aria-labelledby="tabBtnCustom" hidden>
+    <div class="panel-page-inner">
+      <p class="lab-hint">自定义 launcher 显示效果：背景图片、文字颜色、阴影颜色与字幕字号。配置保存在 SD 卡 <code>/mnt/card/background/</code>，launcher 每秒检测并生效。</p>
       <section class="card" id="backgroundCard">
         <div class="card-header">
           <h2>背景图片</h2>
@@ -677,19 +698,6 @@
         </div>
       </section>
 
-      <section class="card" id="memProbeCard">
-        <div class="card-header">
-          <h2>内存探针</h2>
-          <div class="card-actions">
-            <span id="memProbeTime" class="process-summary"></span>
-            <button class="btn btn-ghost btn-sm" onclick="refreshMemProbe(true)">刷新</button>
-          </div>
-        </div>
-        <p class="lab-hint">助手每 60 秒采样一次（系统内存 + 自身堆），写入设备 /var/upgrade/.mem_probe.log。<b>最大连续块</b>是当前能一次分配到的最大连续内存，低于 128KB 时大块分配会走同步回收（整机卡顿）。</p>
-        <div id="memProbeGrid" class="mem-probe-grid">
-          <div class="empty-state">连接设备后显示</div>
-        </div>
-      </section>
     </div>
   </section>
 
@@ -855,6 +863,6 @@
   </div>
 </div>
 
-<script src="/app.js?v=80"></script>
+<script src="/app.js?v=81"></script>
 </body>
 </html>
