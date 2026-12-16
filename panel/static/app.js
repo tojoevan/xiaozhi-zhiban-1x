@@ -3642,8 +3642,10 @@ async function refreshMemProbe(flash) {
     if (!grid) return;
     if (!S.wl.connected) {
         grid.innerHTML = '<div class="empty-state">连接设备后显示</div>';
+        refreshStubHealth();
         return;
     }
+    refreshStubHealth();
     var r = await api('/api/memory/probe');
     if (!r || r.error || !r.m) {
         var msg = r && r.error ? r.error : '读取失败';
@@ -3665,6 +3667,104 @@ async function refreshMemProbe(flash) {
     var t = $('memProbeTime');
     if (t) t.textContent = '采样: ' + (r.time || '--') + '（共 ' + (r.samples || 0) + ' 条）';
     if (flash) flashEl(grid);
+}
+
+/* ---- launcher 水位监控卡（设备管理页签）----
+   数据来自设备 /var/upgrade/health_stub.log 最后一行，launcher 每 60 秒写一次。 */
+async function refreshStubHealth() {
+    var grid = $('stubHealthGrid');
+    if (!grid) return;
+    var tm = $('stubHealthTime');
+    if (!S.wl.connected) {
+        grid.innerHTML = '<div class="empty-state">连接设备后显示</div>';
+        if (tm) tm.textContent = '';
+        return;
+    }
+    try {
+        var res = await fetch('/api/files/download?path=' + encodeURIComponent('/var/upgrade/health_stub.log') + '&_t=' + Date.now());
+        if (!res.ok) {
+            grid.innerHTML = '<div class="empty-state">暂无采样（launcher 每分钟写一行，稍后再看）</div>';
+            if (tm) tm.textContent = '';
+            return;
+        }
+        var txt = await res.text();
+        var lines = txt.trim().split(/\r?\n/);
+        var last = lines[lines.length - 1] || '';
+        var cfg = {};
+        last.replace(/(\w+)=([^\s]+)/g, function(_, k, v) { cfg[k] = v; return ''; });
+        if (!cfg.free) {
+            grid.innerHTML = '<div class="empty-state">尚未采样</div>';
+            return;
+        }
+        var m = /^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)/.exec(last);
+        var items = [
+            { k: 'free', label: '系统空闲', warn: 2048 },
+            { k: 'cached', label: '页缓存' },
+            { k: 'sunrec', label: '不可回收 slab' },
+            { k: 'sair_rss', label: '助手 RSS', high: 15360 },
+            { k: 'self_rss', label: 'launcher RSS', high: 4096 }
+        ];
+        var html = '';
+        items.forEach(function(it) {
+            var v = parseInt(cfg[it.k], 10);
+            if (isNaN(v)) return;
+            var cls = 'mem-probe-item';
+            if (it.warn && v < it.warn) cls += ' is-warn';
+            if (it.high && v > it.high) cls += ' is-warn';
+            html += '<div class="' + cls + '"><span class="k">' + it.label + '</span><span class="v">' + v + ' KB</span></div>';
+        });
+        if (cfg.alert === '1') {
+            html += '<div class="mem-probe-item is-warn"><span class="k">状态</span><span class="v">告警 ' + escapeHtml(cfg.reasons || '') + '</span></div>';
+        } else {
+            html += '<div class="mem-probe-item"><span class="k">状态</span><span class="v">正常</span></div>';
+        }
+        grid.innerHTML = html;
+        if (tm) tm.textContent = '水位采样: ' + (m ? m[1] : '--') + '（共 ' + lines.length + ' 行）';
+    } catch (e) {
+        grid.innerHTML = '<div class="empty-state">读取失败</div>';
+    }
+}
+
+/* ---- 一键导出诊断包：日志 + 健康水位 + 内存探针 + 主题/待机配置 ---- */
+async function exportDiag() {
+    if (!S.wl.connected) { toast('未连接设备', 'warning'); return; }
+    toast('正在收集诊断信息...', 'info');
+    var files = [
+        ['launcher_stub.log', '/var/upgrade/launcher_stub.log'],
+        ['health_stub.log', '/var/upgrade/health_stub.log'],
+        ['.mem_probe.log', '/var/upgrade/.mem_probe.log'],
+        ['theme.txt', '/mnt/card/background/theme.txt'],
+        ['standby.txt', '/mnt/card/background/standby.txt']
+    ];
+    var out = '=== 智伴 1X 诊断包 ' + new Date().toString() + ' ===\n';
+    for (var i = 0; i < files.length; i++) {
+        out += '\n===== ' + files[i][0] + ' (' + files[i][1] + ') =====\n';
+        try {
+            var r = await fetch('/api/files/download?path=' + encodeURIComponent(files[i][1]) + '&_t=' + Date.now());
+            if (r.ok) {
+                var t = await r.text();
+                out += t.length > 65536 ? '...（仅保留末尾 64KB）\n' + t.slice(-65536) : t;
+            } else {
+                out += '(未找到或读取失败)\n';
+            }
+        } catch (e) {
+            out += '(读取异常: ' + (e.message || e) + ')\n';
+        }
+    }
+    try {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([out], { type: 'text/plain;charset=utf-8' }));
+        var d = new Date();
+        function p2(x) { return x < 10 ? '0' + x : '' + x; }
+        a.download = 'zhiban-diag-' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '-' + p2(d.getHours()) + p2(d.getMinutes()) + '.txt';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function() { URL.revokeObjectURL(a.href); }, 3000);
+        toast('诊断包已导出', 'success');
+    } catch (e) {
+        toast('导出失败: ' + (e.message || e), 'error');
+    }
 }
 
 function triggerSdcardUpload() { $('sdcardUploadFile').click(); }

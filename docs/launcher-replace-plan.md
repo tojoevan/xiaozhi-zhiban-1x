@@ -553,3 +553,21 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - 启动兜底：若背光当前为 0 写回 200（防上次熄屏未恢复）。
 - **面板**（`app.js v89` / `index.html`）：`standbyCard` 卡片（模式下拉 2/1/3/0、进入待机 1/3/5/10/30 分钟、屏保后熄屏 1/3/5/10/30 分钟；刷新/保存/恢复默认）；`switchTab('custom')` 同步刷新；`setSelectVal` 兼容非预设数值。
 - **实测**：写入 `mode 2 / standby_min 1 / screenoff_min 1` → 日志 `standby loaded`；空闲 60s `standby enter state=1`、抓 fb0 屏保画面正确（大时钟 23:13 + 日期 + 提示）；再 60s `standby screen off idle=120` + `screen off (bl saved=200)`，背光 actual_brightness=0；写入 `/tmp/volume_osd` 模拟按键 → `standby wake (activity)` + `screen wake`，亮度恢复 200；删除 standby.txt 后 `standby loaded mode=2 min=1 off=5` 回默认。
+
+---
+
+## 30. P0 稳定性加固 + 内存水位监控（2026-12-16 23:33–23:40，实测）
+
+- **内存水位监控（launcher-stub）**：`health_tick()` 每 60s 采样 MemFree/Cached/SUnreclaim + sair RSS（扫 `/proc/*/comm == sair_main` 读 VmRSS）+ 自进程 RSS，写 `/var/upgrade/health_stub.log`（>16KB 截断）最后一行格式：
+  `YYYY-MM-DD HH:MM:SS free= cached= sunrec= sair_rss= self_rss= alert=0|1 reasons=low_free,high_sair,high_self`
+  阈值：MemFree<2048KB / sair RSS>15360KB / launcher RSS>4096KB；告警状态变化时另打 `MEM ALERT/OK` 到 launcher_stub.log（不每分钟刷屏）。
+- **待机边界加固**：
+  - 新增 `g_vol_evt`：仅「新音量事件」算活动，OSD 到期的显隐切换（vchg）只触发重绘、不重置空闲计时（修复 OSD 到期产生假活动）。
+  - 有字幕显示中（`g_sub[0]` 非空）视为活动，不进入待机。
+  - 退出路径（`main` 主循环结束）若背光处于关闭态则恢复保存亮度；启动时若背光为 0 写回 200（上次已加）。
+  - `logmsg` 轮转：`/var/upgrade/launcher_stub.log` >64KB 时滚动为 `.old`，防长稳日志无限增长。
+- **面板**（`app.js v90` / `index.html`，设备管理 → 内存探针卡）：
+  - 新增「launcher 水位监控」网格：系统空闲/页缓存/不可回收 slab/助手 RSS/launcher RSS/状态（正常或告警原因），低于/高于阈值高亮；显示最后采样时间与行数。
+  - 新增「导出诊断包」按钮：前端依次下载并合并 `launcher_stub.log`、`health_stub.log`、`.mem_probe.log`、`theme.txt`、`standby.txt`（每文件最多保留末 64KB）为一个 `zhiban-diag-YYYYMMDD-HHMM.txt` 下载。
+- **实测**：部署后日志 `MEM OK free=4332 cached=5676 sunrec=7796 sair_rss=9932 self_rss=1708`；health_stub.log 每分钟新增一行（23:36:13 / 23:37:13 …）；空闲 60s 正常 `standby enter state=1`，写入 `volume_osd` 后 `standby wake (activity)` 正常；面板 `/api/files/download` 读 health 文件正常。
+- **待观察**：连续运行 24h 的 MemFree / sair RSS 漂移（用面板水位监控观察），无异常变化即视为无泄漏。

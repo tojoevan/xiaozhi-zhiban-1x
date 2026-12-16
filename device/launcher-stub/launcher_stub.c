@@ -11,6 +11,7 @@
 #include <time.h>
 #include <errno.h>
 #include <sys/stat.h>
+#include <dirent.h>
 #include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/ioctl.h>
@@ -53,6 +54,10 @@ static void logmsg(const char *fmt, ...)
     n += m;
     if (n > (int)sizeof(line) - 2) n = (int)sizeof(line) - 2;
     line[n++] = '\n';
+    /* 长稳防日志无限增长：超过 64KB 把当前日志滚到 .old */
+    struct stat ls;
+    if (stat("/var/upgrade/launcher_stub.log", &ls) == 0 && ls.st_size > 65536)
+        rename("/var/upgrade/launcher_stub.log", "/var/upgrade/launcher_stub.log.old");
     int fd = open("/var/upgrade/launcher_stub.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (fd < 0) return;
     write(fd, line, n);
@@ -484,6 +489,7 @@ static int g_osd_vol = -1;
 static int g_osd_active = 0;
 static uint64_t g_osd_until_ms = 0;
 static uint64_t g_vol_last_ts = 0;
+static int g_vol_evt = 0; /* 有新音量事件（区别于 OSD 显隐切换），用于活动检测 */
 
 static uint64_t mono_ms(void)
 {
@@ -508,6 +514,7 @@ static int vol_osd_poll(void)
             g_vol_last_ts = (uint64_t)ts;
             g_osd_vol = vol;
             g_osd_until_ms = (uint64_t)ts + 2000;
+            g_vol_evt = 1;
             changed = 1;
         }
     }
@@ -857,6 +864,122 @@ static void bl_set(int v)
     close(fd);
 }
 
+/* ---- 内存水位监控（每分钟采样）----
+ * 写 /var/upgrade/health_stub.log（>16KB 截断，只保留最近若干行），最后一行格式：
+ *   YYYY-MM-DD HH:MM:SS free=<KB> cached=<KB> sunrec=<KB> sair_rss=<KB> self_rss=<KB> alert=0|1 reasons=<...>
+ * 阈值：MemFree<2048KB / sair RSS>15360KB / launcher RSS>4096KB；告警状态变化时另打一条 MEM 日志。 */
+#define HEALTH_PATH "/var/upgrade/health_stub.log"
+#define HEALTH_MAX_SIZE 16384
+#define HEALTH_FREE_WARN 2048
+#define HEALTH_SAIR_WARN 15360
+#define HEALTH_SELF_WARN 4096
+static time_t g_last_health = 0;
+static int g_last_alert = -1;
+
+static int meminfo_kb(const char *key)
+{
+    FILE *f = fopen("/proc/meminfo", "r");
+    char line[160];
+    int v = -1;
+    size_t klen;
+    if (!f) return -1;
+    klen = strlen(key);
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, key, klen) == 0 && line[klen] == ':') {
+            sscanf(line + klen + 1, " %d", &v);
+            break;
+        }
+    }
+    fclose(f);
+    return v;
+}
+
+/* 读 /proc/<pid>/status 的 VmRSS（KB） */
+static int status_rss_kb(const char *status_path)
+{
+    FILE *f = fopen(status_path, "r");
+    char line[160];
+    int rss = -1;
+    if (!f) return -1;
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, "VmRSS:", 6) == 0) {
+            sscanf(line + 6, "%d", &rss);
+            break;
+        }
+    }
+    fclose(f);
+    return rss;
+}
+
+/* 按 /proc/<pid>/comm 名查某进程 RSS（sair 的 comm 为 sair_main） */
+static int comm_rss_kb(const char *want)
+{
+    DIR *d = opendir("/proc");
+    struct dirent *e;
+    int rss = -1;
+    if (!d) return -1;
+    while ((e = readdir(d))) {
+        const char *p = e->d_name;
+        char path[64], buf[64];
+        FILE *f;
+        size_t l;
+        if (*p < '0' || *p > '9') continue;
+        snprintf(path, sizeof(path), "/proc/%s/comm", p);
+        f = fopen(path, "r");
+        if (!f) continue;
+        if (!fgets(buf, sizeof(buf), f)) { fclose(f); continue; }
+        fclose(f);
+        l = strlen(buf);
+        while (l > 0 && (buf[l - 1] == '\n' || buf[l - 1] == '\r')) buf[--l] = 0;
+        if (strcmp(buf, want) != 0) continue;
+        snprintf(path, sizeof(path), "/proc/%s/status", p);
+        rss = status_rss_kb(path);
+        if (rss >= 0) break;
+    }
+    closedir(d);
+    return rss;
+}
+
+static void health_tick(void)
+{
+    time_t now = time(NULL);
+    if (g_last_health && now - g_last_health < 60) return;
+    g_last_health = now;
+    int free_kb = meminfo_kb("MemFree");
+    int cached_kb = meminfo_kb("Cached");
+    int sunrec_kb = meminfo_kb("SUnreclaim");
+    int sair_kb = comm_rss_kb("sair_main");
+    int self_kb = status_rss_kb("/proc/self/status");
+    char reasons[96] = "";
+    int alert = 0;
+    if (free_kb >= 0 && free_kb < HEALTH_FREE_WARN) { strcat(reasons, "low_free"); alert = 1; }
+    if (sair_kb > HEALTH_SAIR_WARN) { if (reasons[0]) strcat(reasons, ","); strcat(reasons, "high_sair"); alert = 1; }
+    if (self_kb > HEALTH_SELF_WARN) { if (reasons[0]) strcat(reasons, ","); strcat(reasons, "high_self"); alert = 1; }
+    if (!reasons[0]) strcpy(reasons, "-");
+
+    char ts[24];
+    struct tm tmv;
+    localtime_r(&now, &tmv);
+    strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tmv);
+    char line[256];
+    int n = snprintf(line, sizeof(line),
+                     "%s free=%d cached=%d sunrec=%d sair_rss=%d self_rss=%d alert=%d reasons=%s\n",
+                     ts, free_kb, cached_kb, sunrec_kb, sair_kb, self_kb, alert, reasons);
+    if (n <= 0) return;
+    struct stat hs;
+    int trunc = (stat(HEALTH_PATH, &hs) == 0 && hs.st_size > HEALTH_MAX_SIZE);
+    int fd = open(HEALTH_PATH, O_WRONLY | O_CREAT | O_APPEND | (trunc ? O_TRUNC : 0), 0644);
+    if (fd >= 0) {
+        write(fd, line, (size_t)n);
+        close(fd);
+    }
+    if (alert != g_last_alert) {
+        logmsg("MEM %s free=%d cached=%d sunrec=%d sair_rss=%d self_rss=%d reasons=%s",
+               alert ? "ALERT" : "OK", free_kb, cached_kb, sunrec_kb, sair_kb, self_kb, reasons);
+        g_last_alert = alert;
+    }
+}
+
 static void standby_reload_if_changed(void)
 {
     char buf[256];
@@ -1088,10 +1211,13 @@ static void *ui_thread(void *arg)
     while (g_run) {
         if ((ticks++ % 25) == 0) bg_mkdir_if_card();
         standby_reload_if_changed();
+        health_tick();
         int vchg = vol_osd_poll();
+        int vol_evt = g_vol_evt; /* 仅新音量事件算操作，OSD 到期不算 */
+        g_vol_evt = 0;
         time_t now = time(NULL);
         if (!last_act) last_act = now;
-        int active = vchg;
+        int active = vol_evt;
         if ((ticks % 5) == 0) {
             char curst[36];
             status_sair(curst, sizeof(curst));
@@ -1109,6 +1235,7 @@ static void *ui_thread(void *arg)
                 memcpy(prev_sub, cs, sizeof(cs));
                 active = 1;
             }
+            if (cs[0]) active = 1; /* 有字幕显示中不进入待机 */
         }
         int need = vchg;
         if (active) {
@@ -1205,6 +1332,10 @@ int main(int argc, char **argv)
         }
     }
 
+    if (g_bl_off) { /* 异常退出兜底：恢复背光 */
+        bl_set(g_bl_saved > 0 ? g_bl_saved : 200);
+        g_bl_off = 0;
+    }
     applib_unregister_app(name);
     applib_quit();
     logmsg("exit clean");
