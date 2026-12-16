@@ -83,3 +83,9 @@ line_width N                    分隔线宽度 40–800
 - launcher 每 60 秒采样并写 `/var/upgrade/health_stub.log`：系统空闲、页缓存、不可回收 slab、助手 RSS、launcher RSS；阈值（空闲<2MB / 助手 RSS>15MB / launcher RSS>4MB）触发 `MEM ALERT` 日志。
 - 待机边界加固：音量 OSD 到期不再误算活动；字幕显示中不进入待机；退出时恢复背光；`launcher_stub.log` 超 64KB 自动轮转为 `.old`。
 - 面板「设备管理 → 内存探针」新增水位监控网格（超阈值高亮 + 告警原因）与「导出诊断包」按钮（合并日志/健康/主题/待机配置为单个 txt 下载）。
+
+## 六、启动器部署与升级安全（P0）
+
+- **面板「设备管理 → 启动器（launcher）部署」卡片**：一键「编译并部署」（远端构建机编译 → 备份旧版 → 上传校验 md5 → 原地替换重启 → 校验进程/版本/md5，失败自动回滚）、「回滚上一版」（用 `/var/upgrade/launcher_new.bak` 恢复并校验）、「刷新」；状态区显示运行版本、设备二进制 md5、本地源码版本、上一版备份、上次部署结果。
+- **固定版本号**：launcher-stub 新增 `STUB_VERSION "1.0.0"`，启动写入 `/var/upgrade/.launcher_version` 并在 boot 日志打印 `ver=...`；旧版无版本标记时显示「未知（旧版）」。
+- **升级安全**：部署前本地（`panel/launcher_backups/`，保留 10 份）+ 设备（`launcher_new.bak`）双备份；上传后 md5 不一致直接中止；校验不通过自动回滚并校验旧版存活；sair 热更新同样在上传后校验设备 `sair_new` md5 一致才触发升级。

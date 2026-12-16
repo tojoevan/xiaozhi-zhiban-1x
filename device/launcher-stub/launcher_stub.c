@@ -32,6 +32,7 @@ extern int applib_unregister_app(const char *appname);
 #define FB_PAN_DISPLAY_IOCTL 0x4606
 #define FB_LCD_ENABLE_IOCTL 0x4611 /* 厂商 swc_enable_lcd(1) 用的开屏 ioctl，参数 0=enable */
 #define SUBTITLE_MAX 240
+#define STUB_VERSION "1.0.0" /* 固定版本号：启动时写入 /var/upgrade/.launcher_version，面板据此校验部署 */
 
 static int g_pan_warned = 0;
 
@@ -1282,7 +1283,15 @@ int main(int argc, char **argv)
     const char *name = getenv("STUB_NAME");
     if (!name || !name[0]) name = "launcher";
 
-    logmsg("boot pid=%d argc=%d name=%s argv0=%s", (int)getpid(), argc, name, argc > 0 ? argv[0] : "(null)");
+    /* 固定版本标记：供面板展示与部署后校验（老版本无此文件，回滚后显示未知） */
+    {
+        int vfd = open("/var/upgrade/.launcher_version", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (vfd >= 0) {
+            write(vfd, STUB_VERSION "\n", (size_t)strlen(STUB_VERSION) + 1);
+            close(vfd);
+        }
+    }
+    logmsg("boot pid=%d ver=%s argc=%d name=%s argv0=%s", (int)getpid(), STUB_VERSION, argc, name, argc > 0 ? argv[0] : "(null)");
     mkdir("/dev/mqueue", 0755);
     mount("none", "/dev/mqueue", "mqueue", 0, NULL);
 

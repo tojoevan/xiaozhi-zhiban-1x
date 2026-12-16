@@ -753,6 +753,29 @@ def _api_local_versions(handler, xwebd, body, query):
     return result
 
 
+@_api_route("GET", "/api/launcher/status")
+@_requires_xwebd
+def _api_launcher_status(handler, xwebd, body, query):
+    import deploy_manager
+    return deploy_manager.get_status(xwebd.host)
+
+
+@_api_route("POST", "/api/launcher/deploy")
+@_requires_xwebd
+def _api_launcher_deploy(handler, xwebd, body, query):
+    import deploy_manager
+    logger.info("部署 launcher: 构建并上传校验")
+    return deploy_manager.deploy_launcher(xwebd, xwebd.host)
+
+
+@_api_route("POST", "/api/launcher/rollback")
+@_requires_xwebd
+def _api_launcher_rollback(handler, xwebd, body, query):
+    import deploy_manager
+    logger.info("回滚 launcher 到上一版")
+    return deploy_manager.rollback_launcher(xwebd, xwebd.host)
+
+
 @_api_route("GET", "/api/assistant/diag")
 @_requires_xwebd
 def _api_assistant_diag(handler, xwebd, body, query):
@@ -864,15 +887,28 @@ def _api_assistant_upgrade(handler, xwebd, body, query):
                                timeout=30)
     if not upload_r or upload_r.get("error"):
         return {"error": "上传sair文件失败: " + (upload_r.get("error", "") if upload_r else "连接失败")}, 500
+    # P0 升级安全：升级前校验设备上的 sair_new 与本地二进制 md5 一致，避免坏包进入热更新
+    import hashlib
+    from urllib.parse import quote as _quote
+    want_md5 = hashlib.md5(binary_data).hexdigest()
     time.sleep(1)
+    try:
+        dl_url = f"http://{xwebd.host}:{xwebd.port}/api/files/download?path={_quote('/var/upgrade/sair_new', safe='')}"
+        with urlopen(Request(dl_url), timeout=20) as dr:
+            remote_data = dr.read()
+        got_md5 = hashlib.md5(remote_data).hexdigest()
+    except Exception as e:
+        return {"error": f"上传后校验读取失败（未触发升级）: {e}"}, 502
+    if got_md5 != want_md5:
+        return {"error": f"sair_new 上传校验不一致（设备 {got_md5[:8]} ≠ 本地 {want_md5[:8]}），已中止升级"}, 502
     r = xwebd.upgrade_assistant(method)
     if r and r.get("ok"):
         resp_method = r.get("method", "hot_update")
         if resp_method == "cold_update":
-            return {"ok": True, "method": "cold_update", "rebooting": True}
-        return {"ok": True, "method": "hot_update"}
+            return {"ok": True, "method": "cold_update", "rebooting": True, "md5": want_md5, "size": len(binary_data)}
+        return {"ok": True, "method": "hot_update", "md5": want_md5, "size": len(binary_data)}
     if not r:
-        return {"ok": True, "method": "hot_update"}
+        return {"ok": True, "method": "hot_update", "md5": want_md5}
     return r
 
 

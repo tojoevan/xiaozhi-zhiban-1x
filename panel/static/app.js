@@ -177,7 +177,7 @@ window.addEventListener('unhandledrejection', function(e) {
 async function api(path, opts) {
     opts = opts || {};
     var controller = new AbortController();
-    var timer = setTimeout(function() { controller.abort(); }, 15000);
+    var timer = setTimeout(function() { controller.abort(); }, opts.timeout || 15000);
     try {
         var r = await fetch(path, {
             method: opts.method || 'GET',
@@ -341,7 +341,7 @@ function switchTab(name) {
     moveDeviceCards(name === 'device'); /* 进程+文件卡在控制面板/设备页签间共享 */
     if (name === 'classic' || name === 'assistant' || name === 'device' || name === 'custom') requestAnimationFrame(updateViewportHeight);
     if (name === 'connect') { loadHostHistory(); syncConnectTabBtn(); }
-    if (name === 'device') { refreshSdcard(); refreshMemProbe(); }
+    if (name === 'device') { refreshSdcard(); refreshMemProbe(); refreshLauncherDeploy(); }
     if (name === 'custom') { refreshBackground(); refreshTheme(); refreshStandby(); }
     syncLogStreams(); /* 日志卡只在 classic 页签, 离开就断流, 回来再连 */
 }
@@ -3722,6 +3722,97 @@ async function refreshStubHealth() {
         if (tm) tm.textContent = '水位采样: ' + (m ? m[1] : '--') + '（共 ' + lines.length + ' 行）';
     } catch (e) {
         grid.innerHTML = '<div class="empty-state">读取失败</div>';
+    }
+}
+
+/* ---- 启动器（launcher）部署卡（设备管理页签）----
+   后端 /api/launcher/*：远端编译、备份旧版、上传校验 md5、原地替换重启、失败自动回滚。 */
+function _launcherStepsText(r) {
+    var out = '';
+    if (r && r.steps && r.steps.length) {
+        r.steps.forEach(function(s) {
+            out += (s.ok ? '✓ ' : '✗ ') + s.name + (s.detail ? '：' + s.detail : '') + '\n';
+        });
+    }
+    if (r && r.error) out += '\n错误：' + r.error;
+    return out.trim();
+}
+async function refreshLauncherDeploy() {
+    var grid = $('launcherDeployGrid');
+    if (!grid) return;
+    var sm = $('launcherDeploySummary');
+    if (!S.wl.connected) {
+        grid.innerHTML = '<div class="empty-state">连接设备后显示</div>';
+        if (sm) sm.textContent = '';
+        return;
+    }
+    var r = await api('/api/launcher/status');
+    if (!r || r.error) {
+        grid.innerHTML = '<div class="empty-state">' + escapeHtml((r && r.error) || '读取失败') + '</div>';
+        return;
+    }
+    var src = r.source || {}, dev = r.device || {}, st = r.state || {};
+    var bt = $('launcherBuildTarget');
+    if (bt && r.build_target) bt.textContent = r.build_target;
+    var items = [
+        ['运行版本', dev.version ? ('v' + dev.version) : '未知（旧版）'],
+        ['设备二进制', dev.md5 ? (dev.md5.slice(0, 8) + ' · ' + (dev.size || 0) + ' B') : '--'],
+        ['本地源码', 'v' + (src.version || '?') + ' · ' + (src.md5 || '').slice(0, 8)],
+        ['上一版备份', dev.backup_exists ? ('有 · ' + (dev.backup_md5 || '').slice(0, 8)) : '无'],
+        ['上次部署', st.time ? (st.time + ' · ' + (st.result === 'success' ? '成功' : (st.result === 'rolled_back' ? '已回滚' : st.result || ''))) : '暂无记录'],
+        ['状态', r.deploying ? '部署进行中' : (r.in_sync ? '与上次部署一致' : '待校验/未同步')]
+    ];
+    var html = '';
+    items.forEach(function(it) {
+        html += '<div class="mem-probe-item"><span class="k">' + it[0] + '</span>'
+              + '<span class="v" style="font-size:13px">' + escapeHtml(String(it[1])) + '</span></div>';
+    });
+    grid.innerHTML = html;
+    if (sm) sm.textContent = r.in_sync ? '设备与上次部署一致' : '';
+}
+async function doDeployLauncher() {
+    if (S.busy) return;
+    if (!S.wl.connected) { toast('未连接设备', 'warning'); return; }
+    var st = await api('/api/launcher/status');
+    var src = (st && st.source) || {}, dev = (st && st.device) || {};
+    var msg = '确定编译并部署启动器？\n\n本地源码 v' + (src.version || '?') + '（' + (src.md5 || '').slice(0, 8) + '）\n设备当前 ' + (dev.version ? ('v' + dev.version) : '未知版本') + '（' + (dev.md5 || '').slice(0, 8) + '）\n\n流程：远端编译 → 备份旧版 → 上传校验 md5 → 重启替换 → 校验进程/版本/md5；失败自动回滚。约需 10–30 秒。';
+    if (!await showConfirm(msg, {icon: '🚀'})) return;
+    S.busy = true;
+    var el = $('launcherDeploySteps');
+    if (el) el.textContent = '正在编译并部署，请稍候…（约 10–30 秒）';
+    try {
+        var r = await api('/api/launcher/deploy', { method: 'POST', timeout: 180000 });
+        if (el) el.textContent = _launcherStepsText(r);
+        if (r && r.ok) {
+            toast('启动器部署成功：v' + ((r.state && r.state.version) || src.version || '?'), 'success');
+        } else if (r && r.rolled_back) {
+            toast('部署未通过校验，已自动回滚上一版', 'warning');
+        } else {
+            toast('部署失败：' + ((r && r.error) || '未知错误'), 'error');
+        }
+    } catch (e) {
+        if (el) el.textContent = '部署请求异常：' + e.message;
+        toast('部署请求异常', 'error');
+    } finally {
+        S.busy = false;
+        await refreshLauncherDeploy();
+    }
+}
+async function doRollbackLauncher() {
+    if (S.busy) return;
+    if (!S.wl.connected) { toast('未连接设备', 'warning'); return; }
+    if (!await showConfirm('确定回滚 launcher 到上一版（/var/upgrade/launcher_new.bak）？\n\n将重启启动器数秒，并校验进程与 md5。', {icon: '↩️'})) return;
+    S.busy = true;
+    var el = $('launcherDeploySteps');
+    if (el) el.textContent = '正在回滚，请稍候…';
+    try {
+        var r = await api('/api/launcher/rollback', { method: 'POST', timeout: 60000 });
+        if (el) el.textContent = _launcherStepsText(r);
+        if (r && r.ok) toast('启动器已回滚到上一版', 'success');
+        else toast('回滚失败：' + ((r && r.error) || '未知错误'), 'error');
+    } finally {
+        S.busy = false;
+        await refreshLauncherDeploy();
     }
 }
 

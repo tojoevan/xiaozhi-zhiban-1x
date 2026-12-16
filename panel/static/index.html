@@ -620,6 +620,23 @@
         <!-- 进程管理 + 文件管理: 由 switchTab() 从控制面板移入/移回 -->
       </div>
 
+      <section class="card" id="launcherDeployCard">
+        <div class="card-header">
+          <h2>启动器（launcher）部署</h2>
+          <div class="card-actions">
+            <span id="launcherDeploySummary" class="process-summary"></span>
+            <button class="btn btn-ghost btn-sm" onclick="refreshLauncherDeploy()">刷新</button>
+            <button class="btn btn-ghost btn-sm" onclick="doRollbackLauncher()">回滚上一版</button>
+            <button class="btn btn-accent btn-sm" onclick="doDeployLauncher()">编译并部署</button>
+          </div>
+        </div>
+        <p class="lab-hint" style="margin:0 0 12px">自动在构建机 <span id="launcherBuildTarget">root@67.215.237.94:/opt/zb-build/launcher-stub</span> 编译 <code>device/launcher-stub/launcher_stub.c</code>，上传并校验 md5，备份旧版后原地替换 <code>/var/upgrade/launcher_new</code> 并重启 resp；校验进程/版本/md5 不通过会自动回滚到上一版（<code>/var/upgrade/launcher_new.bak</code>）。部署期间启动器重启数秒。</p>
+        <div id="launcherDeployGrid" class="mem-probe-grid">
+          <div class="empty-state">连接设备后显示</div>
+        </div>
+        <div id="launcherDeploySteps" class="lab-hint" style="margin-top:10px;white-space:pre-wrap"></div>
+      </section>
+
       <section class="card" id="sdcardCard">
         <div class="card-header">
           <h2>SD 卡文件管理</h2>
@@ -910,6 +927,6 @@
   </div>
 </div>
 
-<script src="/app.js?v=90"></script>
+<script src="/app.js?v=91"></script>
 </body>
 </html>

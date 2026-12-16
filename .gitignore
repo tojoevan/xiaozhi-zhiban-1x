@@ -30,3 +30,7 @@ firmware/
 
 # 设备侧二进制备份(非源码)
 .device-backup/
+
+# 面板运行时部署状态与本地备份（不入库）
+panel/deploy_state.json
+panel/launcher_backups/

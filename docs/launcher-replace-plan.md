@@ -571,3 +571,23 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - 新增「导出诊断包」按钮：前端依次下载并合并 `launcher_stub.log`、`health_stub.log`、`.mem_probe.log`、`theme.txt`、`standby.txt`（每文件最多保留末 64KB）为一个 `zhiban-diag-YYYYMMDD-HHMM.txt` 下载。
 - **实测**：部署后日志 `MEM OK free=4332 cached=5676 sunrec=7796 sair_rss=9932 self_rss=1708`；health_stub.log 每分钟新增一行（23:36:13 / 23:37:13 …）；空闲 60s 正常 `standby enter state=1`，写入 `volume_osd` 后 `standby wake (activity)` 正常；面板 `/api/files/download` 读 health 文件正常。
 - **待观察**：连续运行 24h 的 MemFree / sair RSS 漂移（用面板水位监控观察），无异常变化即视为无泄漏。
+
+---
+
+## 31. 部署脚本收编进面板 + P0 升级安全（2026-12-16 23:45–23:52，实测）
+
+- **需求**：把临时 `/tmp/deploy_stub.sh` 收编为面板按钮，并补齐 P0 升级安全（固定版本号、md5 校验、失败自动回滚、旧版备份）。
+- **launcher 固定版本号**：`launcher_stub.c` 加 `#define STUB_VERSION "1.0.0"`，启动先写 `/var/upgrade/.launcher_version`（仅版本串），boot 日志改为 `boot pid=.. ver=1.0.0 argc=.. name=.. argv0=..`；旧版二进制无该文件（面板显示“未知（旧版）”）。
+- **新增 `panel/deploy_manager.py`**：
+  - 构建：`scp launcher_stub.c -> root@67.215.237.94:/opt/zb-build/launcher-stub/` → `ssh` 跑 `SDK_PATH=/opt/zb-build/sdk bash build.sh` → `scp` 取回产物；可用环境变量 `ZB_BUILD_HOST/ZB_BUILD_DIR/ZB_SDK_PATH` 覆盖；全局锁防并发部署。
+  - 部署流程：预检设备当前版本/md5/pid → 下载旧二进制到 `panel/launcher_backups/launcher_<时间>_<md5>.bin`（保留最近 10 份）+ 设备 `cp launcher_new launcher_new.bak` 并校验 → 上传 `launcher_new.tmp` 并 ssh/telnet 侧 `md5sum` 比对（不一致直接中止，不动 launcher）→ 停 resp / 暂改名 `resp.off` 防 manager 提前拉起 → kill launcher → `cat launcher_new.tmp > launcher_new`（**原地覆盖保留 inode**）→ 恢复 `resp` 并后台启动 → 轮询校验 pid 存活 + `.launcher_version == 源码版本` + 二进制 md5 一致（连续两次稳定）→ 成功写 `panel/deploy_state.json`；**任一校验失败自动用 `launcher_new.bak` 恢复并校验**。
+  - 设备 shell 通道：telnet 23（`devsh` 同款），因设备无 `stty` 且 telnet 会回显整行/长命令截断，改为把 `( 命令 ) > /var/upgrade/.zb_out_<tok> 2>&1; echo $? > /var/upgrade/.zb_rc_<tok>` 写临时文件，再由面板 HTTP `/api/files/download` 轮询读回（读完 telnet 侧清理临时文件）。
+  - 状态/回滚 API：`GET /api/launcher/status`（本地源码版本/md5、设备运行版本/md5/size、是否存在备份、上次部署记录、是否一致、是否部署中）、`POST /api/launcher/deploy`、`POST /api/launcher/rollback`（校验 `.bak` 存在且 md5 不同 → 恢复 → 校验 md5/pid；回滚时删除 `.launcher_version` 防旧版残留误显示）。
+- **sair 热更新安全**：`POST /api/assistant/upgrade` 上传 `sair_new` 后先下载设备 `/var/upgrade/sair_new` 比对本地 md5（不一致返回 502 且**不触发升级**），通过后才调用热更新；响应新增 `md5/size`。
+- **面板 UI**（`app.js v91` / `index.html`，设备管理页签）：新增「启动器（launcher）部署」卡片：显示运行版本、设备二进制 md5/size、本地源码版本、上一版备份、上次部署结果/状态；按钮「编译并部署」「回滚上一版」「刷新」，操作后展示逐步校验结果；`api()` 增加 `opts.timeout`（部署 180s、回滚 60s）。
+- **实测**：
+  1. 面板 `POST /api/launcher/deploy` 部署成功 → `pid 3716 · v1.0.0 · md5 b045633f`，设备 `.launcher_version=1.0.0`、`launcher_new.bak=86b41805`（23:36 旧版）、背光 200、日志 `boot pid=3716 ver=1.0.0` + `ui drawn`；状态 `in_sync=true`。
+  2. `POST /api/launcher/rollback` 成功 → 恢复旧版 `86b41805`（pid 3656），移除 `.launcher_version`，`ui`/applib 正常启动。
+  3. 再次 `deploy` 回到 v1.0.0（pid 3716），`.bak` 仍为旧版 86b4。
+  4. sair 上传/下载 md5 校验路径单独验证（上传 977640B 后回读 md5 一致 → 清理 `/var/upgrade/sair_new`，未触发升级）。
+- **踩坑**：telnet 输出去 echo/解析失败（无 stty、命令含 `&` 时 `&;` 语法错）→ 已改临时文件+HTTP 读回；部署命令不能 `mv` 覆盖 `launcher_new`（会换 inode，bind 仍挂旧 inode）。
