@@ -3814,7 +3814,7 @@ var THEME_ZONES = [
     { k: 'date',   name: '日期',      ascii: true,  defScale: 2,  defColor: '#8c8e8c' },
     { k: 'status', name: '状态行',    ascii: true,  defScale: 2,  defColor: '#bdbdbd' },
     { k: 'sub',    name: '语音字幕',  ascii: false, defScale: 42, defColor: '#ffffff' },
-    { k: 'label',  name: 'DIALOGUE',  ascii: true,  defScale: 1,  defColor: '#4a4d4a' },
+    { k: 'label',  name: '状态文字',  ascii: true,  defScale: 1,  defColor: '#4a4d4a' },
     { k: 'wait',   name: '等待提示',  ascii: false, defScale: 32, defColor: '#bdbdbd' },
     { k: 'foot',   name: '页脚',      ascii: true,  defScale: 2,  defColor: '#424142' },
     { k: 'osd',    name: '音量弹窗',  ascii: true,  defScale: 4,  defColor: '#ffffff', defShadow: false }

@@ -516,3 +516,12 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 
 - **需求**：「保存配色」左侧加「随机配色」按钮，随机生成文字大小、文字颜色与阴影颜色。
 - **面板**（`app.js v86` / `index.html`）：`randomTheme()` 为全局默认阴影色、每个区域的文字色/阴影色随机生成 `#rrggbb`，字号从该区域现有下拉选项（ASCII 倍率或 16/24/32/42）中随机抽取；只填充表单不自动写入，点「保存配色」后生效。
+
+---
+
+## 27. STATE 移到原 DIALOGUE 位置（2026-12-16 22:50，实测）
+
+- **需求**：把状态行的 `STATE:xxx` 移出状态行，改为显示在原 `DIALOGUE` 标签位置（分隔线下方 y=180，居中对齐，沿用 `label` 区域配色/字号）。
+- **launcher-stub**：状态行改为仅 `WIFI:.. BAT:.. VOL:..`；`const char *lab = st;` 直接显示 `STATE:IDLE`/`STATE:LISTENING` 等，宽度按实际文本长度计算。已部署（md5 一致）。
+- **面板**（`app.js v87`）：`THEME_ZONES` 中 `label` 行名称 `DIALOGUE` → `状态文字`。
+- **实测**：抓 fb0 裁剪 y110–220 预览：状态行 `WIFI:UP  BAT:100%  VOL:8`，分隔线下方居中 `STATE:IDLE`（4 倍、白色、带阴影，沿用 `label_scale 4`）。

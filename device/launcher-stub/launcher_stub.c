@@ -863,14 +863,14 @@ static void draw_ui(void)
     status_volume(vlab, sizeof(vlab));
     status_sair(st, sizeof(st));
     int ss = zone_scale(Z_STATUS);
-    snprintf(line, sizeof(line), "%s  %s  %s  %s", wifi, bat, vlab, st);
+    snprintf(line, sizeof(line), "%s  %s  %s", wifi, bat, vlab);
     int sw = (int)strlen(line) * 6 * ss - ss;
     zone_apply(Z_STATUS);
     fb_ascii((UI_W - sw) / 2, 128, ss, zone_color(Z_STATUS), line);
 
     fb_rect(40, 164, UI_W - 80, 2, 0x2945);
 
-    const char *lab = "DIALOGUE";
+    const char *lab = st; /* 原 DIALOGUE 位置显示 STATE:xxx */
     int ls = zone_scale(Z_LABEL);
     int lw = (int)strlen(lab) * 6 * ls - ls;
     zone_apply(Z_LABEL);
