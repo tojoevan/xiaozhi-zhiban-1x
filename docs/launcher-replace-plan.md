@@ -452,3 +452,4 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - `theme.txt` 新增 `subsize N`（16–64）；缺项默认 42（=时钟字号）。
 - **面板「文字配色与字号」卡**（`app.js v80`）：新增「字幕字号」下拉（16/24/32/42 与时钟一致），随颜色一起保存/回显。
 - **实测**：默认无 `subsize` → `gb font loaded px=42`，注入字幕 42px 逐字显示正常、与时钟同高；`subsize 32` → `theme loaded ... subsize=32` + `gb font loaded px=32`，抓 fb0 显示 32px 字幕正常；恢复原 theme.txt 后回到 42px。
+- 补充（21:48）：16px 字库也上传到 SD 卡 `/mnt/card/fonts/gb2312_16.bin`（297820B，md5 975ba86d…），SD 卡现含 16/24/32/42px 全套，旧设备/无 16px 字库时可从 SD 回退使用。
