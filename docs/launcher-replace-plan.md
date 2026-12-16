@@ -439,3 +439,16 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - `tc(默认色)`：配置了 `fg` 时所有正文文字（时钟/日期/状态/DIALOGUE/字幕/WAITING FOR VOICE/页脚）统一用该色；音量 OSD 自带深色面板不变。
 - **控制台「设备管理」新增「文字配色」卡**（`app.js v79`）：文字颜色 / 阴影颜色两个取色器，读取当前 `theme.txt` 回显；「保存配色」生成 `theme.txt` 经 `/api/files/upload?path=/mnt/card/background` 写入；「恢复默认」删除该文件；切到设备 tab 时自动刷新。
 - **实测**：上传 `fg 255 136 0 / shadow 0 0 255` → 日志 `theme loaded fg=64576 shadow=31` → 抓 fb0 可见时钟/状态/字幕/提示文字均为橙色并带蓝色阴影；删除后日志 `theme loaded fg=-1 shadow=-1` 恢复默认配色。
+
+---
+
+## 20. 字幕字号与时钟一致且可配置（2026-12-16 21:40–21:45，实测）
+
+- **需求**：小智语音字幕字号默认与时钟（7 行 ×6 = 42px）一致，并可在「设备管理」配置。
+- **字库**：新增 GBF2 格式（魔数 `GBF2\0\0\0\0` + 8/12/16 偏移 + 20 处 u16 px；每字 `ceil(px/8)*px` 字节，行内 MSB 在前），由 `device/launcher-stub/gen_gbfont.py` 从 STHeiti Medium 生成 24/32/42px（595KB/1.01MB/1.94MB），7445 字同 16px 字库字符集。设备位置 SD 卡 `/mnt/card/fonts/gb2312_<px>.bin`（已上传，md5 校验一致）。
+- **launcher-stub**：
+  - 字库加载泛化：`gb_load_file()` 兼容 GBF16 与 GBF2；`gb_ensure(px)` 每秒检查目标字号，依次尝试 `/mnt/card/fonts/`、`/var/upgrade/`，缺失时回退 16px 并持续重试（SD 挂载晚也能自动恢复）。
+  - `fb_glyph_n()` 任意 px 绘制（阴影偏移 1px，px≥32 时 2px）；`fb_subtitle()` 行高 = px + 间距（42→52、32→40、24→30、16→24），按剩余区域自动算最大行数（42px 时 4 行），ASCII 按 `round(px/7)` 缩放并与中文基线对齐。
+  - `theme.txt` 新增 `subsize N`（16–64）；缺项默认 42（=时钟字号）。
+- **面板「文字配色与字号」卡**（`app.js v80`）：新增「字幕字号」下拉（16/24/32/42 与时钟一致），随颜色一起保存/回显。
+- **实测**：默认无 `subsize` → `gb font loaded px=42`，注入字幕 42px 逐字显示正常、与时钟同高；`subsize 32` → `theme loaded ... subsize=32` + `gb font loaded px=32`，抓 fb0 显示 32px 字幕正常；恢复原 theme.txt 后回到 42px。

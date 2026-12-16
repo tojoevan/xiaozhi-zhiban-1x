@@ -109,46 +109,80 @@ static const struct glyph g_font[] = {
     {'Z', {0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F}},
 };
 
-/* ---- GB2312 16x16 bitmap font (gb2312_16.bin) ---- */
+/* ---- GB2312 点阵字库：gb2312_<px>.bin
+ * 旧格式 GBF16（16x16 1bpp，索引/位图偏移在 8/12/16）；
+ * 新格式 GBF2（8 字节魔数 + 索引/位图偏移 + u16 px 于 20，行按 8 位对齐 MSB 在前）。 */
 static uint8_t *g_gb = NULL;
 static size_t g_gb_size = 0;
 static uint32_t g_gb_count = 0, g_gb_index = 0, g_gb_bitmap = 0;
+static int g_gb_px = 0;
+static void *g_gb_map = NULL;
+static size_t g_gb_map_size = 0;
 
-static void gb_open(void)
+static void gb_unload(void)
 {
-    int fd = open("/var/upgrade/gb2312_16.bin", O_RDONLY);
-    if (fd < 0) {
-        logmsg("gb font open failed errno=%d", errno);
-        return;
-    }
+    if (g_gb_map) munmap(g_gb_map, g_gb_map_size);
+    g_gb_map = NULL;
+    g_gb_map_size = 0;
+    g_gb = NULL;
+    g_gb_size = 0;
+    g_gb_count = g_gb_index = g_gb_bitmap = 0;
+    g_gb_px = 0;
+}
+
+static int gb_load_file(const char *path, int want_px)
+{
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return -1;
     struct stat st;
-    if (fstat(fd, &st) != 0 || st.st_size < 20) {
-        close(fd);
-        return;
-    }
+    if (fstat(fd, &st) != 0 || st.st_size < 24) { close(fd); return -1; }
     void *m = mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
     close(fd);
-    if (m == MAP_FAILED) {
-        logmsg("gb font mmap failed errno=%d", errno);
-        return;
-    }
+    if (m == MAP_FAILED) return -1;
     uint8_t *p = (uint8_t *)m;
-    if (memcmp(p, "GBF16", 5) != 0) {
-        munmap(m, st.st_size);
-        return;
+    int px = 0;
+    if (memcmp(p, "GBF16", 5) == 0) px = 16;
+    else if (memcmp(p, "GBF2", 4) == 0) memcpy(&px, p + 20, 2);
+    if (px <= 0 || px > 96 || px != want_px) {
+        munmap(m, (size_t)st.st_size);
+        return -1;
     }
+    gb_unload();
+    g_gb_map = m;
+    g_gb_map_size = (size_t)st.st_size;
     g_gb = p;
-    g_gb_size = st.st_size;
+    g_gb_size = (size_t)st.st_size;
     memcpy(&g_gb_count, p + 8, 4);
     memcpy(&g_gb_index, p + 12, 4);
     memcpy(&g_gb_bitmap, p + 16, 4);
-    logmsg("gb font loaded chars=%u size=%u", g_gb_count, (unsigned)g_gb_size);
+    g_gb_px = px;
+    logmsg("gb font loaded px=%d chars=%u size=%u", px, (unsigned)g_gb_count, (unsigned)g_gb_size);
+    return 0;
+}
+
+/* 确保加载目标字号字库：SD 卡 /mnt/card/fonts 优先，其次 /var/upgrade；失败回退 16px */
+static void gb_ensure(int want_px)
+{
+    if (g_gb && g_gb_px == want_px) return;
+    char path[128];
+    snprintf(path, sizeof(path), "/mnt/card/fonts/gb2312_%d.bin", want_px);
+    if (gb_load_file(path, want_px) == 0) return;
+    snprintf(path, sizeof(path), "/var/upgrade/gb2312_%d.bin", want_px);
+    if (gb_load_file(path, want_px) == 0) return;
+    if (want_px != 16 && (!g_gb || g_gb_px != 16)) {
+        if (gb_load_file("/var/upgrade/gb2312_16.bin", 16) != 0)
+            logmsg("gb font unavailable want=%d errno=%d", want_px, errno);
+        else
+            logmsg("gb font fallback px=16 (want=%d)", want_px);
+    }
 }
 
 static const uint8_t *gb_lookup(uint32_t cp)
 {
-    if (!g_gb || cp < 0x80) return NULL;
+    if (!g_gb || !g_gb_px || cp < 0x80) return NULL;
     uint32_t lo = 0, hi = g_gb_count;
+    int rb = (g_gb_px + 7) / 8;
+    uint32_t glyph_bytes = (uint32_t)rb * (uint32_t)g_gb_px;
     while (lo < hi) {
         uint32_t mid = (lo + hi) / 2;
         uint8_t *e = g_gb + g_gb_index + mid * 8;
@@ -157,7 +191,7 @@ static const uint8_t *gb_lookup(uint32_t cp)
         if (u == cp) {
             uint32_t off;
             memcpy(&off, e + 4, 4);
-            if (g_gb_bitmap + off + 32 > g_gb_size) return NULL;
+            if ((uint64_t)g_gb_bitmap + off + glyph_bytes > (uint64_t)g_gb_size) return NULL;
             return g_gb + g_gb_bitmap + off;
         }
         if (u < cp) lo = mid + 1;
@@ -246,47 +280,62 @@ static uint32_t utf8_next(const unsigned char **pp)
     return '?';
 }
 
-static void fb_glyph16_draw(int x, int y, uint16_t color, const uint8_t *b)
+static void fb_glyph_n_draw(int x, int y, uint16_t color, const uint8_t *b, int px)
 {
-    for (int row = 0; row < 16; row++) {
-        uint16_t bits = ((uint16_t)b[row * 2] << 8) | b[row * 2 + 1];
-        for (int col = 0; col < 16; col++)
-            if (bits & (1 << (15 - col)))
+    int rb = (px + 7) / 8;
+    for (int row = 0; row < px; row++) {
+        const uint8_t *r = b + row * rb;
+        for (int col = 0; col < px; col++)
+            if (r[col >> 3] & (0x80 >> (col & 7)))
                 fb_px(x + col, y + row, color);
     }
 }
 
-static void fb_glyph16(int x, int y, uint16_t color, const uint8_t *b)
+static void fb_glyph_n(int x, int y, uint16_t color, const uint8_t *b, int px)
 {
-    if (bg_active()) fb_glyph16_draw(x + 1, y + 1, g_shadow_col, b);
-    fb_glyph16_draw(x, y, color, b);
+    if (bg_active()) {
+        int so = (px >= 32) ? 2 : 1;
+        fb_glyph_n_draw(x + so, y + so, g_shadow_col, b, px);
+    }
+    fb_glyph_n_draw(x, y, color, b, px);
 }
 
-static int fb_subtitle(int x0, int y0, int max_w, int max_lines, uint16_t color, const char *s)
+/* 字幕行高：字号 px + 行间距（随字号增大） */
+static int sub_line_h(int px)
+{
+    return px + (px >= 32 ? px / 4 : (px >= 24 ? 6 : 8));
+}
+
+static int fb_subtitle(int x0, int y0, int max_w, int max_lines, uint16_t color, int px, const char *s)
 {
     if (!g_fb || !s || !s[0]) return 0;
+    int s_ascii = (px + 3) / 7;
+    if (s_ascii < 1) s_ascii = 1;
+    int line_h = sub_line_h(px);
     int x = x0, y = y0, line = 1;
     const unsigned char *p = (const unsigned char *)s;
     while (*p) {
         uint32_t cp = utf8_next(&p);
         if (cp == '\n') {
             if (line >= max_lines) break;
-            line++; x = x0; y += 24; continue;
+            line++; x = x0; y += line_h; continue;
         }
-        int w = (cp < 0x80) ? 12 : 16;
+        int w = (cp < 0x80) ? 6 * s_ascii : px;
         if (x + w > x0 + max_w) {
             if (line >= max_lines) break;
-            line++; x = x0; y += 24;
+            line++; x = x0; y += line_h;
         }
         if (cp < 0x80) {
             char tmp[2] = {(char)cp, 0};
-            fb_ascii(x, y + 2, 2, color, tmp);
+            int asc_off = (px - 7 * s_ascii) / 2;
+            fb_ascii(x, y + (asc_off > 0 ? asc_off : 0), s_ascii, color, tmp);
         } else {
             const uint8_t *g = gb_lookup(cp);
-            if (g) fb_glyph16(x, y, color, g);
+            int gpx = g_gb_px ? g_gb_px : px;
+            if (g) fb_glyph_n(x, y, color, g, gpx);
             else {
                 char tmp[2] = {'?', 0};
-                fb_ascii(x, y + 2, 2, color, tmp);
+                fb_ascii(x, y + (px - 7 * s_ascii) / 2, s_ascii, color, tmp);
             }
         }
         x += w;
@@ -504,8 +553,10 @@ static void bg_unload(void)
 
 static void bg_mkdir_if_card(void)
 {
-    if (access("/mnt/card", F_OK) == 0)
+    if (access("/mnt/card", F_OK) == 0) {
         mkdir(BG_DIR, 0755);
+        mkdir("/mnt/card/fonts", 0755);
+    }
 }
 
 static void bg_reload_if_changed(void)
@@ -578,8 +629,10 @@ static void bg_render(void)
  * 行格式：`fg R G B`、`shadow R G B`（0-255）。文件不存在/缺项时用各元素默认色。
  * 每秒读取文件内容比对（文件很小），变化即生效。 */
 #define THEME_PATH BG_DIR "/theme.txt"
+#define SUB_PX_DEFAULT 42 /* 与时钟字号一致（时钟 7x6=42px） */
 static int g_theme_fg = -1;
-static char g_theme_raw[256];
+static int g_sub_px = SUB_PX_DEFAULT;
+static char g_theme_raw[384];
 
 static uint16_t rgb565(int r, int g, int b)
 {
@@ -596,7 +649,7 @@ static int parse_rgb(const char *line, const char *key, int *r, int *g, int *b)
 
 static void theme_reload_if_changed(void)
 {
-    char buf[256];
+    char buf[384];
     int n = 0;
     int fd = open(THEME_PATH, O_RDONLY);
     if (fd >= 0) {
@@ -608,19 +661,21 @@ static void theme_reload_if_changed(void)
     if (strcmp(buf, g_theme_raw) == 0) return;
     memcpy(g_theme_raw, buf, (size_t)n + 1);
 
-    int fg = -1, sh = -1;
+    int fg = -1, sh = -1, spx = SUB_PX_DEFAULT;
     char *line = buf;
     while (line && *line) {
         char *nl = strchr(line, '\n');
         if (nl) *nl = 0;
-        int r, g, b;
+        int r, g, b, v;
         if (parse_rgb(line, "fg ", &r, &g, &b)) fg = rgb565(r, g, b);
         else if (parse_rgb(line, "shadow ", &r, &g, &b)) sh = rgb565(r, g, b);
+        else if (sscanf(line, "subsize %d", &v) == 1 && v >= 16 && v <= 64) spx = v;
         line = nl ? nl + 1 : NULL;
     }
     g_theme_fg = fg;
+    g_sub_px = spx;
     g_shadow_col = (uint16_t)(sh >= 0 ? sh : 0x0000);
-    logmsg("theme loaded fg=%d shadow=%d", fg, sh);
+    logmsg("theme loaded fg=%d shadow=%d subsize=%d", fg, sh, spx);
 }
 
 /* 有配置则用配置色，否则用各元素默认色 */
@@ -659,6 +714,7 @@ static void draw_ui(void)
 
     bg_reload_if_changed();
     theme_reload_if_changed();
+    gb_ensure(g_sub_px);
     bg_render();
 
     time_t now = time(NULL);
@@ -689,7 +745,10 @@ static void draw_ui(void)
     fb_ascii((UI_W - lw) / 2, 180, 1, tc(bg_active() ? 0xBDF7 : 0x4A69), lab);
 
     if (sub[0]) {
-        fb_subtitle(40, 216, UI_W - 80, 8, tc(0xFFFF), sub);
+        int lh = sub_line_h(g_sub_px);
+        int max_lines = (440 - 216) / lh;
+        if (max_lines < 1) max_lines = 1;
+        fb_subtitle(40, 216, UI_W - 80, max_lines, tc(0xFFFF), g_sub_px, sub);
     } else {
         const char *empty = "WAITING FOR VOICE";
         int ew = (int)strlen(empty) * 6 * 2 - 2;
@@ -769,8 +828,8 @@ int main(int argc, char **argv)
     signal(SIGHUP, SIG_IGN);
     signal(SIGPIPE, SIG_IGN);
 
-    gb_open();
     bg_mkdir_if_card();
+    gb_ensure(g_sub_px);
     g_sub[0] = 0;
     vol_osd_poll();
     draw_ui();

@@ -654,7 +654,7 @@
 
       <section class="card" id="themeCard">
         <div class="card-header">
-          <h2>文字配色</h2>
+          <h2>文字配色与字号</h2>
           <div class="card-actions">
             <span id="themeStatus" class="process-summary"></span>
             <button class="btn btn-ghost btn-sm" onclick="refreshTheme()">刷新</button>
@@ -662,10 +662,18 @@
             <button class="btn btn-danger btn-sm" onclick="resetTheme()">恢复默认</button>
           </div>
         </div>
-        <p class="lab-hint" style="margin:0 0 12px">文字颜色作用于时钟/日期/状态/字幕/提示文字，阴影颜色作用于文字右下方 1–2px 阴影（存在背景图时绘制）。保存到 SD 卡 <code>/mnt/card/background/theme.txt</code>，launcher 每秒生效。</p>
+        <p class="lab-hint" style="margin:0 0 12px">文字颜色作用于时钟/日期/状态/字幕/提示文字，阴影颜色作用于文字右下方 1–2px 阴影（存在背景图时绘制）。字幕字号默认 42px（与时钟一致），可选 16/24/32px，字库位于 SD 卡 <code>/mnt/card/fonts/</code>，缺失时回退 16px。配置保存到 <code>/mnt/card/background/theme.txt</code>，launcher 每秒生效。</p>
         <div style="display:flex;gap:24px;align-items:center;flex-wrap:wrap">
           <label style="display:flex;align-items:center;gap:8px">文字颜色 <input type="color" id="themeFg" value="#ffffff" onchange="previewTheme()"></label>
           <label style="display:flex;align-items:center;gap:8px">阴影颜色 <input type="color" id="themeShadow" value="#000000" onchange="previewTheme()"></label>
+          <label style="display:flex;align-items:center;gap:8px">字幕字号
+            <select id="themeSub" onchange="previewTheme()">
+              <option value="16">小 16px</option>
+              <option value="24">中 24px</option>
+              <option value="32">大 32px</option>
+              <option value="42" selected>与时钟一致 42px</option>
+            </select>
+          </label>
         </div>
       </section>
 
@@ -847,6 +855,6 @@
   </div>
 </div>
 
-<script src="/app.js?v=79"></script>
+<script src="/app.js?v=80"></script>
 </body>
 </html>

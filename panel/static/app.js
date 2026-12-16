@@ -3824,26 +3824,33 @@ function previewTheme() {
 }
 
 async function refreshTheme() {
-    var st = $('themeStatus'), fg = $('themeFg'), sh = $('themeShadow');
+    var st = $('themeStatus'), fg = $('themeFg'), sh = $('themeShadow'), sb = $('themeSub');
     if (!st || !fg || !sh) return;
     if (!S.wl.connected) { st.textContent = '未连接'; return; }
     try {
         var res = await fetch('/api/files/download?path=' + encodeURIComponent(THEME_PATH) + '&_t=' + Date.now());
         if (!res.ok) {
-            st.textContent = '未配置（使用默认配色）';
+            st.textContent = '未配置（使用默认配色/字号）';
             fg.value = '#ffffff'; sh.value = '#000000';
+            if (sb) sb.value = '42';
             return;
         }
         var txt = await res.text();
-        var gotFg = false, gotSh = false;
+        var gotFg = false, gotSh = false, sub = '42';
         txt.split(/\r?\n/).forEach(function(line) {
             var m = /^fg\s+(\d+)\s+(\d+)\s+(\d+)/.exec(line);
             if (m) { fg.value = rgbToHex(+m[1], +m[2], +m[3]); gotFg = true; }
             m = /^shadow\s+(\d+)\s+(\d+)\s+(\d+)/.exec(line);
             if (m) { sh.value = rgbToHex(+m[1], +m[2], +m[3]); gotSh = true; }
+            m = /^subsize\s+(\d+)/.exec(line);
+            if (m) sub = m[1];
         });
         if (!gotFg) fg.value = '#ffffff';
         if (!gotSh) sh.value = '#000000';
+        if (sb) {
+            var opts = Array.prototype.map.call(sb.options, function(o) { return o.value; });
+            sb.value = opts.indexOf(sub) >= 0 ? sub : '42';
+        }
         st.textContent = '已配置 · SD卡 ' + THEME_PATH;
     } catch (e) {
         st.textContent = '读取失败';
@@ -3853,7 +3860,9 @@ async function refreshTheme() {
 async function saveTheme() {
     var fg = hexToRgb($('themeFg').value), sh = hexToRgb($('themeShadow').value);
     if (!fg || !sh) { toast('颜色格式不正确', 'error'); return; }
-    var txt = 'fg ' + fg.join(' ') + '\nshadow ' + sh.join(' ') + '\n';
+    var sb = $('themeSub');
+    var sub = sb ? sb.value : '42';
+    var txt = 'fg ' + fg.join(' ') + '\nshadow ' + sh.join(' ') + '\nsubsize ' + sub + '\n';
     try {
         var fd = new FormData();
         fd.append('file', new Blob([txt], { type: 'text/plain' }), 'theme.txt');
