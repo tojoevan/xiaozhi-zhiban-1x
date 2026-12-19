@@ -4316,16 +4316,19 @@ function openBgCrop(file, opts) {
         _bindCropGestures();
         requestAnimationFrame(function() {
             var vw = st.clientWidth, vh = st.clientHeight;
-            var min = Math.max(vw / img.naturalWidth, vh / img.naturalHeight);
+            /* minScale=完整显示(contain，不足部分黑边)；初始 scale=铺满(cover)，保持原有裁剪体验 */
+            var min = Math.min(vw / img.naturalWidth, vh / img.naturalHeight);
+            var cover = Math.max(vw / img.naturalWidth, vh / img.naturalHeight);
             BG_CROP = {
                 img: img, url: url, target: opts,
                 iw: img.naturalWidth, ih: img.naturalHeight,
-                minScale: min, maxScale: min * 8, scale: min,
-                offX: (vw - img.naturalWidth * min) / 2,
-                offY: (vh - img.naturalHeight * min) / 2,
+                minScale: min, coverScale: cover, maxScale: cover * 8, scale: cover,
+                offX: (vw - img.naturalWidth * cover) / 2,
+                offY: (vh - img.naturalHeight * cover) / 2,
                 pointers: {}, gesture: null
             };
-            $('cropZoom').value = '1';
+            var zoomEl = $('cropZoom');
+            if (zoomEl) { zoomEl.min = String(min / cover); zoomEl.max = '8'; zoomEl.value = '1'; }
             _cropClamp();
             _cropRender();
         });
@@ -4351,9 +4354,9 @@ function resetBgCrop() {
     var s = BG_CROP, st = $('cropStage');
     if (!s || !st) return;
     var vw = st.clientWidth, vh = st.clientHeight;
-    s.scale = s.minScale;
-    s.offX = (vw - s.iw * s.minScale) / 2;
-    s.offY = (vh - s.ih * s.minScale) / 2;
+    s.scale = s.coverScale;
+    s.offX = (vw - s.iw * s.coverScale) / 2;
+    s.offY = (vh - s.ih * s.coverScale) / 2;
     $('cropZoom').value = '1';
     _cropClamp();
     _cropRender();
@@ -4404,14 +4407,14 @@ function _cropSetScale(newScale, ax, ay) {
     s.offX = ax - (ax - s.offX) * k;
     s.offY = ay - (ay - s.offY) * k;
     s.scale = newScale;
-    $('cropZoom').value = String(newScale / s.minScale);
+    $('cropZoom').value = String(newScale / s.coverScale);
     _cropClamp();
     _cropRender();
 }
 
 function onCropZoom(v) {
     if (!BG_CROP) return;
-    _cropSetScale(BG_CROP.minScale * parseFloat(v));
+    _cropSetScale(BG_CROP.coverScale * parseFloat(v));
 }
 
 function _bindCropGestures() {
@@ -4459,7 +4462,7 @@ function _bindCropGestures() {
             s.offX = mx - (mx - s.offX) * k;
             s.offY = my - (my - s.offY) * k;
             s.scale = ns;
-            $('cropZoom').value = String(ns / s.minScale);
+            $('cropZoom').value = String(ns / s.coverScale);
             _cropClamp(); _cropRender();
         }
     }
@@ -4499,7 +4502,16 @@ async function confirmBgCrop() {
         c.width = 800; c.height = 480;
         var ctx = c.getContext('2d');
         ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(s.img, sx, sy, sw, sh, 0, 0, 800, 480);
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, 800, 480);
+        /* 图片缩小后可能小于画面：只画可视区域与图片的交集，其余保持黑底 */
+        var x0 = Math.max(sx, 0), y0 = Math.max(sy, 0);
+        var x1 = Math.min(sx + sw, s.iw), y1 = Math.min(sy + sh, s.ih);
+        if (x1 > x0 && y1 > y0) {
+            ctx.drawImage(s.img, x0, y0, x1 - x0, y1 - y0,
+                (x0 - sx) * 800 / sw, (y0 - sy) * 480 / sh,
+                (x1 - x0) * 800 / sw, (y1 - y0) * 480 / sh);
+        }
         var bmp = canvasToBmp(c);
         var fd = new FormData();
         fd.append('file', bmp, t.name || 'bg.bmp');
