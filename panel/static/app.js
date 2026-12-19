@@ -527,7 +527,7 @@ function resolveConfirm(result) {
 /* 顶层页签切换: 只切 section 的 hidden, 不碰原有 wired/wireless
  * 状态机、轮询和日志逻辑。切回原页时重算 viewport 高度(它原本由 applyMode 驱动) */
 function switchTab(name) {
-    var tabs = ['connect', 'kernel', 'assistant', 'device', 'custom', 'classic'];
+    var tabs = ['connect', 'kernel', 'assistant', 'radio', 'device', 'custom', 'classic'];
     if (tabs.indexOf(name) < 0) name = 'connect';
     S.tab = name;
     /* 页签写入 URL hash：刷新后停留在当前页签，便于分享/收藏具体页 */
@@ -541,6 +541,13 @@ function switchTab(name) {
         btn.classList.toggle('active', t === name);
         btn.setAttribute('aria-selected', String(t === name));
     });
+    /* 窄屏页签横向滚动时，把当前页签滚到可见 */
+    var bar = $('topTabs');
+    var curBtn = $('tabBtn' + name.charAt(0).toUpperCase() + name.slice(1));
+    if (bar && curBtn && bar.scrollWidth > bar.clientWidth) {
+        var base = curBtn.offsetParent === bar ? 0 : bar.offsetLeft;
+        bar.scrollLeft = Math.max(0, curBtn.offsetLeft - base - (bar.clientWidth - curBtn.offsetWidth) / 2);
+    }
     moveSharedCards(name === 'kernel'); /* 面板内核+插件卡在控制面板/内核页签间共享 */
     moveAssistantCards(name === 'assistant'); /* 语音助手+自检卡在控制面板/助手页签间共享 */
     moveDeviceCards(name === 'device'); /* 进程+文件卡在控制面板/设备页签间共享 */
@@ -2710,7 +2717,7 @@ async function doAbort() {
     else toast('中止失败', 'error');
 }
 
-// ==================== 在线电台（助手管理页） ====================
+// ==================== 在线电台（电台点播页） ====================
 
 function _radioStation(id) {
     for (var i = 0; i < RADIO_STATIONS.length; i++) {

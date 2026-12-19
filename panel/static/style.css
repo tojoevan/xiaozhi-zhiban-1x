@@ -389,8 +389,9 @@ body {
   .nav { padding: 0 16px; flex-wrap: wrap; height: auto; padding: 12px 16px; gap: 8px; }
   .nav-actions { flex-wrap: wrap; }
   .input-host { width: 140px; }
-  .top-tabs { padding: 12px 16px 0; }
-  .top-tab { padding: 8px 14px; font-size: 13px; }
+  .top-tabs { padding: 12px 16px 0; overflow-x: auto; scrollbar-width: none; }
+  .top-tabs::-webkit-scrollbar { display: none; }
+  .top-tab { padding: 8px 14px; font-size: 13px; white-space: nowrap; flex-shrink: 0; }
   /* 窄屏左右对齐(2026-12-13): 页签在窄屏收成 16px, 卡片同步收到 16px,
    * 保证卡片左边缘仍与页签/导航栏同一竖线 */
   .panel-page-inner { padding: 20px 16px; }
