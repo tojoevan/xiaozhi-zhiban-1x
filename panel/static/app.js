@@ -2566,8 +2566,10 @@ function renderRadio() {
         var s = RADIO_STATIONS[i];
         var active = cur === s.id;
         html += '<div class="radio-item' + (active ? ' active' : '') + '">'
-            + '<span class="radio-name">' + escapeHtml(s.name) + '</span>'
+            + '<div class="radio-info">'
+            + '<span class="radio-name" title="' + escapeHtml(s.name) + '">' + escapeHtml(s.name) + '</span>'
             + '<span class="radio-meta">' + escapeHtml(s.region || '') + (s.rate ? ' · ' + escapeHtml(s.rate) : '') + '</span>'
+            + '</div>'
             + (active ? '<span class="radio-tag">播放中</span>' : '')
             + '<button class="btn ' + (active ? 'btn-ghost' : 'btn-accent') + ' btn-sm" onclick="doRadioPlay(\'' + s.id + '\')"' + (locked ? ' disabled' : '') + '>' + (active ? '重播' : '播放') + '</button>'
             + '</div>';
