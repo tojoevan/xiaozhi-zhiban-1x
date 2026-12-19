@@ -682,3 +682,4 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 
 - 电台大扩充（`app.js v107`，39 → 131 台）：借助 OECT 代理改写协议相对地址，新增 92 台本机 16s 稳定测试 0 失败台（官方直连 49：吉林/云南/佛山/克拉玛依/广西/阿基米德/CRI/宜昌/宁德/山东/北京/河南；qtfm 43：上海/浙江/宁波/嘉兴/广东/四川/安徽/江苏/新疆/唐山/吕梁/咸宁等）。设备实测 上海交通广播（ADTS）与 吉林交通广播（TS）经代理解码正常。明细见 `docs/online-radio.md`。
 
+- 电台再扩充（`app.js v108`，131 → 173 台）：新增 **游戏电台 19 台**（GTARadio 8、Rainwave 5、SpriteLayer HLS、NoLife/ModFM/CPC Scene/Classic FM Gaming/Vocaloid）与 **国际电台 23 台**（ABC Radio Australia/triple j、KEXP、Jazz24、Radio Paradise、SomaFM×3、Swiss Jazz/Classic/Pop、WQXR、NPR、WFMT、Radio Caroline、Linn、RMC、Radio 105、NPO Radio 1、Capital FM、Classic FM、RNE、KCRW）。全部在设备上经 CPU tick 实测量化解码。

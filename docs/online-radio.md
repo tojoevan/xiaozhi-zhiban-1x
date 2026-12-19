@@ -162,3 +162,18 @@ OECT 代理会改写协议相对 `//host/...` 地址，故 qtfm 系大量可用�
 ### 设备端实测
 - 面板点播 上海交通广播（qtfm 266，ADTS 分片）经 OECT 代理 → `media_playing:true`，3s 解码 +30 ticks、RSS 3.1MB
 - 切台 吉林交通广播（jlntv TS 分片）→ 正常解码（3s +15 ticks）；停止正常
+
+## 2026-12-19 15:25 游戏电台 + 国际电台（131 → 173 台，app.js v108）
+
+> 实测方法：**本机 macOS 带 HTTP_PROXY，不可信**；先 OECT（无代理）探测可达/封装，再经面板 `/api/assistant/media/play` 在设备上实播，用 `/proc/<music_player_pid>/stat` 的 utime+stime 在 5–6s 窗口内判是否真解码（`media_playing:true` 只代表 mp_open 成功）。
+
+### 游戏电台（19 台，全部设备实测解码）
+- **GTARadio**（`audio.gtaradio.net`，直连 MP3，设备 HTTPS mbedTLS 可播）：Vice City FM `/4/vcfm`、Liberty Rock Radio `/4/liberty_rock`、Fusion FM `/4/fusion_fm`、Electro Choc `/4/dance_mix`、The Journey `/4/classical_ambient`、Rise FM `/3/rise`、Game Radio `/3/game`、MSX FM `/3/msx`
+- **Rainwave**（直连 MP3）：综合 `relay.rainwave.cc/all.mp3`、Game `allrelays.rainwave.cc/game.mp3`、Chiptunes `.../chiptune.mp3`、OCRemix `.../ocremix.mp3`、Covers `.../covers.mp3`
+- **独立/复古**：SpriteLayer Video Game Radio（HLS，经 OECT 代理，TS 46KB，+108 ticks/5s）、NoLife-Radio、ModFM、CPC Scene Radio、Classic FM 游戏音乐（AAC 48）、Vocaloid Radio
+- **排除**：24/7 Chiptune Radio（`radio.zelerk.com` HTTP/HTTPS 均 `media_playing:true` 但 5s 0 ticks，停滞）、Radio Gameplay（OECT 不可达）、Gamesboro/BleepLove（OECT 超时）、Radio Caprice Video Game（返回 HTML）、Vagalume Games（分片失败）。
+
+### 国际电台（23 台，全部设备实测解码）
+- **HLS（经 OECT 代理）**：ABC Radio Australia、ABC triple j
+- **直连 MP3/AAC**：KEXP、Jazz24、Radio Paradise、SomaFM Indie Pop Rocks / Lush / Underground 80s、Radio Swiss Jazz / Classic / Pop、WQXR、NPR、WFMT、Radio Caroline、Linn Radio、RMC、Radio 105、NPO Radio 1、Capital FM、Classic FM、RNE Radio Nacional、KCRW Eclectic 24
+- **排除（OECT 无代理不可达）**：BBC 全系、France Inter/FIP/France Musique/France Info、RFI、RAI、Radio Prague、Radio Poland（TLS 握手超时）、FluxFM；**假阳（media_playing:true 但 0–2 ticks 不解码）**：NHK World Radio Japan（HLS 分片格式非 TS/ADTS/ID3）、VOA Macau（HLS ID3 但不解码）、Venice Classic Radio（AAC+ 低占用存疑）。SomaFM Groove Salad 单次超时未复测。
