@@ -737,3 +737,10 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - 修复：`xwplug_forward` 拆成 inner + 包装，包装内 `close(client_fd)` 后返回 1（避免主循环二次 close）。版本 1.6.4→1.6.5，md5 `84cf154469718d2cc2d6063f2d9654d5`。构建：构建机 `/opt/zb-build/xwebd-src/xwebd`（`SDK_PATH=/opt/zb-build/sdk bash build.sh`）。
 - 部署：面板 `POST /api/xwebd/wireless-update`（上传 xwebd_new + 自更新冷启动 reboot，约 16s 恢复，sair pid 302；`/var/upgrade/xwebd` md5 一致）。
 - 验证：重启后 closewait=0、fds=5；20 次插件请求 + 两次浏览器面板会话（此前每次会话 +10 fd）后 closewait 仍 0、fd 不增长；SUnreclaim 5336→6672K（仅初始缓存/正常波动），电台点播/停止正常；重启后 MemFree 基线 4.9MB（此前 2.9MB）。
+
+## 40. 修复屏幕状态卡在 STATE:ACTIVATING（launcher 1.1.3，2026-12-19）
+
+- 现象：设备重启后屏幕一直显示 `STATE:ACTIVATING`，但 sair 状态机实际 0.6s 就 `Activating -> Idle`（/api/assistant/status=Idle，日志 21:29:26 有 `[STATE] Idle: 等待唤醒`）。
+- 根因：`/var/upgrade/xiaozhi.log` 里 sair 写 ws_token 行时出现一个 **NUL 字节**（截断的 JSON 行 `"token":"…\x00\n`）。`status_sair()` 读 4096B 块后用 `strstr(buf,"[STATE]")` 扫描，C 字符串在 NUL 处截断 → 漏掉该块里 NUL 之后的 `Idle` 行，回退到上一块找到旧的 `Activating` 行并停在 ACTIVATING。
+- 修复：`device/launcher-stub/launcher_stub.c` `status_sair()` 读完缓冲先 `for(...) if (buf[i]==0) buf[i]='\n';` 再扫描。`STUB_VERSION 1.1.2 -> 1.1.3`，md5 `40514b4e1f98561421c318273f0918ea`（26504B），经 Mac 本地面板 `POST /api/launcher/deploy` 构建部署（pid 554，v1.1.3，备份 launcher_new.bak + 本地 21:40 备份）。
+- 验证：宿主用同款逻辑对设备日志抓取复现 ACTIVATING→清理 NUL 后为 IDLE；部署后抓 `/dev/fb0` 转图确认状态行 `STATE:IDLE`。
