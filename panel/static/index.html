@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>小智 · 智伴</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Cdefs%3E%3ClinearGradient%20id='g'%20x1='0'%20y1='0'%20x2='1'%20y2='1'%3E%3Cstop%20offset='0'%20stop-color='%233b82f6'/%3E%3Cstop%20offset='1'%20stop-color='%231d4ed8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width='64'%20height='64'%20rx='16'%20fill='url(%23g)'/%3E%3Crect%20x='30'%20y='9'%20width='4'%20height='11'%20rx='2'%20fill='%23fff'/%3E%3Ccircle%20cx='24'%20cy='29'%20r='5.5'%20fill='%23fff'/%3E%3Ccircle%20cx='40'%20cy='29'%20r='5.5'%20fill='%23fff'/%3E%3Cpath%20d='M22%2043c4.5%204.5%2015.5%204.5%2020%200'%20stroke='%23fff'%20stroke-width='4'%20fill='none'%20stroke-linecap='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="/style.css?v=60">
+<link rel="stylesheet" href="/style.css?v=61">
 </head>
 <body class="light">
 <canvas id="particles"></canvas>
@@ -16,14 +16,23 @@
     <span>设备控制面板</span>
   </div>
   <div class="nav-actions">
-    <a href="https://github.com/moyu929/xiaozhi-zhiban" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm" title="GitHub">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
-    </a>
-    <a href="https://gitee.com/beichen929/xiaozhi-zhiban" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm" title="Gitee">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M11.984 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.016 0zm6.09 5.333c.328 0 .593.266.592.593v1.482a.594.594 0 0 1-.593.592H9.777c-.982 0-1.778.796-1.778 1.778v5.926c0 .982.796 1.778 1.778 1.778h4.452c.982 0 1.778-.796 1.778-1.778v-.296a.593.593 0 0 0-.592-.593h-2.963a.593.593 0 0 1-.593-.592v-1.482a.593.593 0 0 1 .593-.592h5.185c.328 0 .593.265.593.592v3.408a4 4 0 0 1-4 4H9.482a4 4 0 0 1-4-4V9.778a4 4 0 0 1 4-4h8.592z"/></svg>
-    </a>
+    <div class="nav-menu-wrap">
+      <button class="btn btn-ghost btn-sm" id="ossBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="ossMenu" onclick="toggleOssMenu(event)" title="开源地址">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg>
+        开源地址
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+      <div class="nav-menu" id="ossMenu" hidden>
+        <a class="nav-menu-item" href="https://github.com/moyu929/xiaozhi-zhiban" target="_blank" rel="noopener noreferrer">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg><span class="nm-name">GitHub</span><span class="nm-repo">moyu929/xiaozhi-zhiban</span>
+        </a>
+        <a class="nav-menu-item" href="https://gitee.com/beichen929/xiaozhi-zhiban" target="_blank" rel="noopener noreferrer">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M11.984 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.016 0zm6.09 5.333c.328 0 .593.266.592.593v1.482a.594.594 0 0 1-.593.592H9.777c-.982 0-1.778.796-1.778 1.778v5.926c0 .982.796 1.778 1.778 1.778h4.452c.982 0 1.778-.796 1.778-1.778v-.296a.593.593 0 0 0-.592-.593h-2.963a.593.593 0 0 1-.593-.592v-1.482a.593.593 0 0 1 .593-.592h5.185c.328 0 .593.265.593.592v3.408a4 4 0 0 1-4 4H9.482a4 4 0 0 1-4-4V9.778a4 4 0 0 1 4-4h8.592z"/></svg><span class="nm-name">Gitee</span><span class="nm-repo">beichen929/xiaozhi-zhiban</span>
+        </a>
+      </div>
+    </div>
     <button class="btn btn-ghost btn-sm" id="themeBtn" onclick="toggleTheme()" title="切换浅色/深色模式">深色模式</button>
-    <button class="btn btn-ghost btn-sm" onclick="showHelp()">帮助</button>
+    <button class="btn btn-ghost btn-sm" onclick="showHelp()" title="使用帮助"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>帮助</button>
   </div>
 </nav>
 
@@ -872,7 +881,18 @@
       </button>
     </div>
     <div class="modal-body">
-      <div class="help-section">
+      <nav class="help-toc" aria-label="帮助目录">
+        <button type="button" onclick="scrollHelpTo('help-quick')">快速开始</button>
+        <button type="button" onclick="scrollHelpTo('help-modes')">两种模式</button>
+        <button type="button" onclick="scrollHelpTo('help-arch')">三模块架构</button>
+        <button type="button" onclick="scrollHelpTo('help-guide')">功能导览</button>
+        <button type="button" onclick="scrollHelpTo('help-assistant')">语音助手配置</button>
+        <button type="button" onclick="scrollHelpTo('help-mcp')">MCP</button>
+        <button type="button" onclick="scrollHelpTo('help-update')">更新方式</button>
+        <button type="button" onclick="scrollHelpTo('help-faq')">常见问题</button>
+        <button type="button" onclick="scrollHelpTo('help-notes')">注意事项</button>
+      </nav>
+      <div class="help-section" id="help-quick">
         <h3>快速开始</h3>
         <ol>
           <li>将目标设备通过 USB 连接到电脑</li>
@@ -882,14 +902,14 @@
           <li>切换至<strong>无线模式</strong>，输入设备 IP 连接，获得完整控制功能</li>
         </ol>
       </div>
-      <div class="help-section">
+      <div class="help-section" id="help-modes">
         <h3>两种模式</h3>
         <ul>
           <li><strong>有线模式</strong> — 通过 USB/ADB 连接设备，适用于首次部署和基础操作（部署内核、部署助手、重启/关机、恢复出厂、查看面板日志）</li>
           <li><strong>无线模式</strong> — 通过 WiFi 连接设备端 xwebd 内核，提供完整控制功能（配置修改、插件管理、进程/文件管理、自检、三路日志等）</li>
         </ul>
       </div>
-      <div class="help-section">
+      <div class="help-section" id="help-arch">
         <h3>三模块架构</h3>
         <ul>
           <li><strong>Panel</strong> — 运行在电脑上的 Web 控制面板（Python），端口 3000</li>
@@ -897,7 +917,7 @@
           <li><strong>sair（语音助手）</strong> — 运行在设备上的语音助手进程（C），通过文件 IPC 与 xwebd 通信</li>
         </ul>
       </div>
-      <div class="help-section">
+      <div class="help-section" id="help-guide">
         <h3>无线模式功能导览</h3>
         <ul>
           <li><strong>设备状态</strong> — 型号/CPU/内存/磁盘等系统信息、音量滑条、重启/关机/清理垃圾。清理垃圾会清空日志文件、旧版本备份与临时文件，不删程序本体</li>
@@ -910,7 +930,7 @@
           <li><strong>日志</strong> — 三路日志实时查看：面板（本电脑）、面板内核（xwebd）、语音助手（sair），可按级别过滤、清屏、清理</li>
         </ul>
       </div>
-      <div class="help-section">
+      <div class="help-section" id="help-assistant">
         <h3>语音助手配置</h3>
         <ul>
           <li><strong>MCP 接入点 / 当前 WS URL</strong> — 实时显示当前生效地址；接入点从 xiaozhi.me 控制台获取，自建服务器填 WS URL，修改后保存生效</li>
@@ -919,7 +939,7 @@
           <li>各配置项的详细说明：将鼠标悬停在 <strong>!</strong> 小图标上查看</li>
         </ul>
       </div>
-      <div class="help-section">
+      <div class="help-section" id="help-mcp">
         <h3>MCP 协议与工具</h3>
         <ul>
           <li>语音助手通过 <strong>MCP (Model Context Protocol)</strong> 协议连接智能体，语音对话中可调用内置工具（查状态、调音量、控制屏幕、限时延长等）</li>
@@ -927,7 +947,7 @@
           <li>不同设备的接入点可能不同，首次使用需在「MCP 接入点」配置正确地址</li>
         </ul>
       </div>
-      <div class="help-section">
+      <div class="help-section" id="help-update">
         <h3>更新方式</h3>
         <ul>
           <li><strong>部署</strong> — 全新安装或替换原生助手，设备会重启</li>
@@ -936,7 +956,7 @@
           <li><strong>面板内核更新</strong> — 无线模式下替换 xwebd 并自动重启设备</li>
         </ul>
       </div>
-      <div class="help-section">
+      <div class="help-section" id="help-faq">
         <h3>常见问题</h3>
         <ul>
           <li><strong>设备发热</strong> — 语音唤醒引擎 7×24 运行属于正常现象，空闲时 CPU 占用约四分之一；面板已做闪存静默与轮询优化</li>
@@ -945,7 +965,7 @@
           <li><strong>拦截每日动画</strong> — 因已知死锁缺陷暂不可用（点击该项查看详情）</li>
         </ul>
       </div>
-      <div class="help-section">
+      <div class="help-section" id="help-notes">
         <h3>注意事项</h3>
         <ul>
           <li>部署固件时请勿断开设备连接</li>
@@ -1002,6 +1022,6 @@
   </div>
 </div>
 
-<script src="/app.js?v=121"></script>
+<script src="/app.js?v=122"></script>
 </body>
 </html>

@@ -5012,7 +5012,31 @@ async function renderDiagItemsProgressive(container, items) {
 
 // ==================== Help ====================
 
-function showHelp() { $('helpModal').style.display = 'flex'; }
+function showHelp() { closeOssMenu(); $('helpModal').style.display = 'flex'; }
+function scrollHelpTo(id) {
+    var el = $(id);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function closeOssMenu() {
+    var m = $('ossMenu'), b = $('ossBtn');
+    if (m) m.hidden = true;
+    if (b) b.setAttribute('aria-expanded', 'false');
+}
+function toggleOssMenu(e) {
+    if (e) e.stopPropagation();
+    var m = $('ossMenu'), b = $('ossBtn');
+    if (!m) return;
+    var open = m.hidden;
+    m.hidden = !open;
+    if (b) b.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+document.addEventListener('click', function(e) {
+    var m = $('ossMenu');
+    if (m && !m.hidden && !(e.target.closest && e.target.closest('.nav-menu-wrap'))) closeOssMenu();
+});
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') closeOssMenu();
+});
 function closeHelp() { $('helpModal').style.display = 'none'; }
 
 /* 每日动画拦截: 已知死锁缺陷, panel 侧禁用安装(2026-08-31)
