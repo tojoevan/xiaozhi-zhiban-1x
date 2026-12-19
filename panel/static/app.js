@@ -543,7 +543,7 @@ function resolveConfirm(result) {
 /* 顶层页签切换: 只切 section 的 hidden, 不碰原有 wired/wireless
  * 状态机、轮询和日志逻辑。切回原页时重算 viewport 高度(它原本由 applyMode 驱动) */
 function switchTab(name) {
-    var tabs = ['connect', 'kernel', 'assistant', 'radio', 'device', 'custom', 'classic'];
+    var tabs = ['connect', 'kernel', 'assistant', 'radio', 'device', 'custom', 'saver', 'classic'];
     if (tabs.indexOf(name) < 0) name = 'connect';
     S.tab = name;
     /* 页签写入 URL hash：刷新后停留在当前页签，便于分享/收藏具体页 */
@@ -571,6 +571,7 @@ function switchTab(name) {
     if (name === 'connect') { loadHostHistory(); syncConnectTabBtn(); }
     if (name === 'device') { refreshSdcard(); refreshMemProbe(); refreshLauncherDeploy(); }
     if (name === 'custom') { refreshBackground(); refreshTheme(); refreshStandby(); }
+    if (name === 'saver') refreshSaver();
     syncLogStreams(); /* 日志卡只在 classic 页签, 离开就断流, 回来再连 */
 }
 
@@ -578,6 +579,7 @@ function switchTab(name) {
 function refreshTabData() {
     if (S.tab === 'device') { refreshSdcard(); refreshMemProbe(); refreshLauncherDeploy(); }
     if (S.tab === 'custom') { refreshBackground(); refreshTheme(); refreshStandby(); }
+    if (S.tab === 'saver') refreshSaver();
 }
 
 /* 共享卡归位: 必须**倒序**处理。
@@ -4262,7 +4264,7 @@ function onBgFilePicked() {
     if (!input || !input.files.length) return;
     var file = input.files[0];
     input.value = '';
-    openBgCrop(file);
+    openBgCrop(file, { dir: BG_DIR, name: 'bg.bmp', title: '裁剪背景图片', okMsg: '背景已上传，屏幕将在 1 秒内切换', onUploaded: function() { refreshBackground(); } });
 }
 
 /* ---- 背景裁剪器：拖动平移 + 双指捏合/滑块缩放，固定 5:3，导出 800×480 BMP ---- */
@@ -4301,19 +4303,22 @@ function canvasToBmp(c) {
     return new Blob([buf], { type: 'image/bmp' });
 }
 
-function openBgCrop(file) {
+function openBgCrop(file, opts) {
+    opts = opts || {};
     var url = URL.createObjectURL(file);
     var img = new Image();
     img.onload = function() {
         var modal = $('bgCropModal'), st = $('cropStage');
         if (!modal || !st) return;
         modal.style.display = 'flex';
+        var titleEl = $('bgCropTitle');
+        if (titleEl) titleEl.textContent = opts.title || '裁剪背景图片';
         _bindCropGestures();
         requestAnimationFrame(function() {
             var vw = st.clientWidth, vh = st.clientHeight;
             var min = Math.max(vw / img.naturalWidth, vh / img.naturalHeight);
             BG_CROP = {
-                img: img, url: url,
+                img: img, url: url, target: opts,
                 iw: img.naturalWidth, ih: img.naturalHeight,
                 minScale: min, maxScale: min * 8, scale: min,
                 offX: (vw - img.naturalWidth * min) / 2,
@@ -4327,6 +4332,12 @@ function openBgCrop(file) {
     };
     img.onerror = function() { URL.revokeObjectURL(url); toast('无法读取图片（格式不支持？）', 'error'); };
     img.src = url;
+}
+
+function cancelBgCrop() {
+    /* 用户取消：中断正在排队的多图裁剪任务 */
+    if (typeof SAVER_QUEUE !== 'undefined') SAVER_QUEUE = [];
+    closeBgCrop();
 }
 
 function closeBgCrop() {
@@ -4478,6 +4489,7 @@ function _bindCropGestures() {
 async function confirmBgCrop() {
     var s = BG_CROP, st = $('cropStage'), btn = $('cropConfirmBtn');
     if (!s || !st) return;
+    var t = s.target || {};
     if (btn) btn.disabled = true;
     try {
         var vw = st.clientWidth, vh = st.clientHeight;
@@ -4490,13 +4502,13 @@ async function confirmBgCrop() {
         ctx.drawImage(s.img, sx, sy, sw, sh, 0, 0, 800, 480);
         var bmp = canvasToBmp(c);
         var fd = new FormData();
-        fd.append('file', bmp, 'bg.bmp');
-        var res = await fetch('/api/files/upload?path=' + encodeURIComponent(BG_DIR), { method: 'POST', body: fd });
+        fd.append('file', bmp, t.name || 'bg.bmp');
+        var res = await fetch('/api/files/upload?path=' + encodeURIComponent(t.dir || BG_DIR), { method: 'POST', body: fd });
         var data = await res.json();
         if (data.ok) {
-            toast('背景已上传，屏幕将在 1 秒内切换', 'success');
+            toast(t.okMsg || '上传成功', 'success');
             closeBgCrop();
-            refreshBackground();
+            if (t.onUploaded) t.onUploaded();
         } else {
             toast('上传失败: ' + (data.error || '未知错误'), 'error');
         }
@@ -4514,6 +4526,125 @@ async function removeBackground() {
         refreshBackground();
     } else {
         toast('删除失败: ' + (r.error || ''), 'error');
+    }
+}
+
+/* ---- 屏保照片（独立页签）：上传到 /mnt/card/background/saver/，逐张裁剪 800×480 BMP ---- */
+var SAVER_DIR = '/mnt/card/background/saver';
+var SAVER_QUEUE = [];
+var SAVER_TOTAL = 0;
+
+function triggerSaverUpload() { $('saverUploadFile').click(); }
+
+function onSaverFilesPicked() {
+    var input = $('saverUploadFile');
+    if (!input || !input.files.length) return;
+    var files = Array.prototype.slice.call(input.files);
+    input.value = '';
+    var d = new Date();
+    function p2(n) { return (n < 10 ? '0' : '') + n; }
+    var base = '' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '_' + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds());
+    SAVER_TOTAL = files.length;
+    SAVER_QUEUE = files.map(function(f, i) {
+        return { file: f, name: 'saver_' + base + (files.length > 1 ? '_' + (i + 1) : '') + '.bmp' };
+    });
+    _saverCropNext();
+}
+
+function _saverCropNext() {
+    if (!SAVER_QUEUE.length) { refreshSaver(); return; }
+    var item = SAVER_QUEUE[0];
+    var idx = SAVER_TOTAL - SAVER_QUEUE.length + 1;
+    openBgCrop(item.file, {
+        dir: SAVER_DIR,
+        name: item.name,
+        title: '裁剪屏保照片（' + idx + '/' + SAVER_TOTAL + '）',
+        okMsg: '屏保照片已上传（' + idx + '/' + SAVER_TOTAL + '）',
+        onUploaded: function() {
+            SAVER_QUEUE.shift();
+            if (SAVER_QUEUE.length) setTimeout(_saverCropNext, 200);
+            else refreshSaver();
+        }
+    });
+}
+
+async function refreshSaver() {
+    var st = $('saverStatus'), box = $('saverList');
+    if (!box) return;
+    try {
+        var r0 = await fetch('/api/files/download?path=' + encodeURIComponent(STANDBY_PATH) + '&_t=' + Date.now());
+        if (r0.ok) {
+            var mm = /^saver_sec\s+(\d+)/m.exec(await r0.text());
+            if (mm && $('saverSec')) $('saverSec').value = mm[1];
+        }
+    } catch (e) {}
+    if (!S.wl.connected) { if (st) st.textContent = '未连接'; box.innerHTML = ''; return; }
+    var r = await api('/api/files?path=' + encodeURIComponent(SAVER_DIR) + '&_t=' + Date.now());
+    var d = r.data || r;
+    var files = ((d && d.files) || []).filter(function(f) { return !f.is_dir && /\.bmp$/i.test(f.name); });
+    files.sort(function(a, b) { return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0); });
+    if (st) st.textContent = files.length ? (files.length + ' 张 · ' + SAVER_DIR) : ('暂无照片 · ' + SAVER_DIR);
+    if (!files.length) {
+        box.innerHTML = '<div class="empty-state">' + (r.error ? ('读取失败: ' + escapeHtml(r.error)) : '还没有屏保照片，点击「上传照片」添加') + '</div>';
+        return;
+    }
+    var html = '';
+    files.forEach(function(f) {
+        html += '<div class="saver-item">'
+            + '<img class="saver-thumb" loading="lazy" alt="" src="/api/files/download?path=' + encodeURIComponent(SAVER_DIR + '/' + f.name) + '&_t=' + (f.mtime || 0) + '">'
+            + '<div class="saver-meta">'
+            + '<span class="saver-name" title="' + escapeHtml(f.name) + '">' + escapeHtml(f.name) + '</span>'
+            + '<button class="btn btn-danger btn-sm" onclick="removeSaverPhoto(\'' + f.name + '\')">删除</button>'
+            + '</div></div>';
+    });
+    box.innerHTML = html;
+}
+
+async function removeSaverPhoto(name) {
+    if (!await showConfirm('确定删除屏保照片 ' + name + '？', { danger: true })) return;
+    var r = await api('/api/files/download?path=' + encodeURIComponent(SAVER_DIR + '/' + name), { method: 'DELETE' });
+    if (r.ok || !r.error) {
+        toast('已删除', 'success');
+        refreshSaver();
+    } else {
+        toast('删除失败: ' + (r.error || ''), 'error');
+    }
+}
+
+async function removeAllSaverPhotos() {
+    if (!await showConfirm('确定清空全部屏保照片？将删除 ' + SAVER_DIR + ' 下所有 .bmp', { danger: true })) return;
+    var r = await api('/api/files?path=' + encodeURIComponent(SAVER_DIR) + '&_t=' + Date.now());
+    var d = r.data || r;
+    var files = ((d && d.files) || []).filter(function(f) { return !f.is_dir && /\.bmp$/i.test(f.name); });
+    if (!files.length) { toast('没有可清空的照片', 'info'); return; }
+    var ok = 0;
+    for (var i = 0; i < files.length; i++) {
+        var rr = await api('/api/files/download?path=' + encodeURIComponent(SAVER_DIR + '/' + files[i].name), { method: 'DELETE' });
+        if (rr.ok || !rr.error) ok++;
+    }
+    toast('已清空屏保照片（' + ok + ' 张）', 'success');
+    refreshSaver();
+}
+
+async function saveSaverSec() {
+    var v = parseInt($('saverSec').value, 10);
+    if (!(v >= 5 && v <= 3600)) { toast('轮播间隔需为 5–3600 秒', 'error'); return; }
+    var txt = '';
+    try {
+        var res = await fetch('/api/files/download?path=' + encodeURIComponent(STANDBY_PATH) + '&_t=' + Date.now());
+        if (res.ok) txt = await res.text();
+    } catch (e) {}
+    var lines = txt.split(/\r?\n/).filter(function(l) { return l.trim() && !/^saver_sec\s/.test(l); });
+    lines.push('saver_sec ' + v);
+    try {
+        var fd = new FormData();
+        fd.append('file', new Blob([lines.join('\n') + '\n'], { type: 'text/plain' }), 'standby.txt');
+        var r = await fetch('/api/files/upload?path=' + encodeURIComponent(BG_DIR), { method: 'POST', body: fd });
+        var data = await r.json();
+        if (data.ok) toast('轮播间隔已保存：' + v + ' 秒', 'success');
+        else toast('保存失败: ' + (data.error || '未知错误'), 'error');
+    } catch (e) {
+        toast('保存失败: ' + (e.message || e), 'error');
     }
 }
 
@@ -4756,6 +4887,14 @@ async function refreshStandby() {
 
 async function saveStandby() {
     var txt = 'mode ' + $('stbyMode').value + '\nstandby_min ' + $('stbyMin').value + '\nscreenoff_min ' + $('stbyOff').value + '\n';
+    /* 保留屏保照片轮播间隔（由「屏保照片」页签管理） */
+    try {
+        var res0 = await fetch('/api/files/download?path=' + encodeURIComponent(STANDBY_PATH) + '&_t=' + Date.now());
+        if (res0.ok) {
+            var mm = /^saver_sec\s+\d+/m.exec(await res0.text());
+            if (mm) txt += mm[0] + '\n';
+        }
+    } catch (e) {}
     try {
         var fd = new FormData();
         fd.append('file', new Blob([txt], { type: 'text/plain' }), 'standby.txt');

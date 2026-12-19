@@ -683,3 +683,12 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - 电台大扩充（`app.js v107`，39 → 131 台）：借助 OECT 代理改写协议相对地址，新增 92 台本机 16s 稳定测试 0 失败台（官方直连 49：吉林/云南/佛山/克拉玛依/广西/阿基米德/CRI/宜昌/宁德/山东/北京/河南；qtfm 43：上海/浙江/宁波/嘉兴/广东/四川/安徽/江苏/新疆/唐山/吕梁/咸宁等）。设备实测 上海交通广播（ADTS）与 吉林交通广播（TS）经代理解码正常。明细见 `docs/online-radio.md`。
 
 - 电台再扩充（`app.js v108`，131 → 173 台）：新增 **游戏电台 19 台**（GTARadio 8、Rainwave 5、SpriteLayer HLS、NoLife/ModFM/CPC Scene/Classic FM Gaming/Vocaloid）与 **国际电台 23 台**（ABC Radio Australia/triple j、KEXP、Jazz24、Radio Paradise、SomaFM×3、Swiss Jazz/Classic/Pop、WQXR、NPR、WFMT、Radio Caroline、Linn、RMC、Radio 105、NPO Radio 1、Capital FM、Classic FM、RNE、KCRW）。全部在设备上经 CPU tick 实测量化解码。
+
+## 33. 屏保照片轮播 + 面板「屏保照片」页签（2026-12-19，已部署 launcher 1.1.0）
+
+- **自动上传路径**：SD 卡 `/mnt/card/background/saver/*.bmp`（800×480 24/32bpp BMP；launcher 启动/每 5s `bg_mkdir_if_card()` 自动建目录），按文件名升序轮播；目录为空时屏保回退为黑底大时钟。
+- **launcher（`STUB_VERSION 1.1.0`）**：`bg_reload_if_changed(path)` 参数化 + `g_bg_cur` 记录当前加载路径；`saver_rescan()` 每 5s 扫描目录（最多 64 张、`strcmp` 排序，变化打 `saver rescan count=N`）；进入屏保时 idx 归零、每 `saver_sec` 秒切下一张（日志 `background loaded /mnt/card/background/saver/...`）；屏保状态且照片存在时 `draw_saver()` 直接 `bg_render()` 全屏照片（不叠加时钟文字）；退出屏保自动换回 `bg.bmp`。
+- **配置**：`/mnt/card/background/standby.txt` 新增可选 `saver_sec N`（5–3600，默认 30），launcher 日志 `standby loaded ... saver_sec=N`；面板「待机设置」保存时保留该行。
+- **面板**：新增顶部页签「屏保照片」（`switchTab('saver')`，`app.js?v=118` / `style.css?v=60`）：多选上传 → 逐张裁剪弹窗（固定 5:3，标题 i/n）→ 上传为 `saver_YYYYMMDD_HHMMSS.bmp`；缩略图列表、单张删除、清空、轮播间隔编辑（写 `saver_sec`）。裁剪器改为支持 target（目录/文件名/标题/回调）与多图队列，取消裁剪即中止队列。
+- **部署**：面板 `POST /api/launcher/deploy` → v1.1.0（pid 3456、md5 af01fdea0a8765c5d436d242e0e87ab1，旧版备份 `launcher_new.bak`）。
+- **实测**：Playwright 3 图多选逐张裁剪上传通过；设备日志 20:24:15 进入屏保加载 `_1` → 20:24:45 `_2` → 20:25:15 `_3`（间隔 30s）；采样 `/dev/fb0` 得 `db 3a`（RGB565 蓝底照片）确认屏上为照片；删除/清空后 `saver rescan count=0`，屏保回退 `bg.bmp` 黑底时钟；测试照片已清空、`standby.txt` 已恢复原样（无 `saver_sec` 行，默认 30）。

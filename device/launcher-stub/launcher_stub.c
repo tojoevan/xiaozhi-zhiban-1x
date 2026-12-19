@@ -32,7 +32,7 @@ extern int applib_unregister_app(const char *appname);
 #define FB_PAN_DISPLAY_IOCTL 0x4606
 #define FB_LCD_ENABLE_IOCTL 0x4611 /* 厂商 swc_enable_lcd(1) 用的开屏 ioctl，参数 0=enable */
 #define SUBTITLE_MAX 240
-#define STUB_VERSION "1.0.0" /* 固定版本号：启动时写入 /var/upgrade/.launcher_version，面板据此校验部署 */
+#define STUB_VERSION "1.1.0" /* 固定版本号：启动时写入 /var/upgrade/.launcher_version，面板据此校验部署 */
 
 static int g_pan_warned = 0;
 
@@ -548,7 +548,17 @@ static void status_volume(char *out, int n)
  * 文件不存在或格式不支持时回退默认深色背景。 */
 #define BG_DIR "/mnt/card/background"
 #define BG_PATH BG_DIR "/bg.bmp"
+/* 屏保照片轮播目录：面板上传 800x480 BMP，launcher 进入屏保时按文件名序轮播 */
+#define SAVER_DIR BG_DIR "/saver"
+#define SAVER_MAX 64
 static void *g_bg_map = NULL;
+static char g_bg_cur[160] = "";
+static char g_saver_names[SAVER_MAX][64];
+static int g_saver_count = 0;
+static int g_saver_idx = 0;
+static int g_saver_sec = 30;
+static time_t g_saver_last = 0;
+static char g_saver_path[160];
 static size_t g_bg_map_size = 0;
 static const uint8_t *g_bg_px = NULL;
 static int g_bg_w = 0, g_bg_h = 0, g_bg_bpp = 0, g_bg_topdown = 0, g_bg_stride = 0;
@@ -577,6 +587,7 @@ static void bg_unload(void)
     }
     g_bg_map_size = 0;
     g_bg_px = NULL;
+    g_bg_cur[0] = 0;
     g_bg_w = g_bg_h = g_bg_bpp = g_bg_stride = 0;
 }
 
@@ -584,25 +595,70 @@ static void bg_mkdir_if_card(void)
 {
     if (access("/mnt/card", F_OK) == 0) {
         mkdir(BG_DIR, 0755);
+        mkdir(SAVER_DIR, 0755);
         mkdir("/mnt/card/fonts", 0755);
     }
 }
 
-static void bg_reload_if_changed(void)
+/* 扫描屏保照片目录（按文件名排序），返回是否有变化 */
+static int saver_cmp(const void *a, const void *b)
+{
+    return strcmp((const char *)a, (const char *)b);
+}
+
+static int saver_has_bmp_ext(const char *n)
+{
+    size_t l = strlen(n);
+    if (l < 5) return 0;
+    const char *e = n + l - 4;
+    return e[0] == '.' && (e[1] | 0x20) == 'b' && (e[2] | 0x20) == 'm' && (e[3] | 0x20) == 'p';
+}
+
+static void saver_rescan(void)
+{
+    static char old[SAVER_MAX][64];
+    int oldn = g_saver_count;
+    memcpy(old, g_saver_names, sizeof(g_saver_names));
+    g_saver_count = 0;
+    DIR *d = opendir(SAVER_DIR);
+    if (d) {
+        struct dirent *de;
+        while ((de = readdir(d)) != NULL) {
+            if (de->d_name[0] == '.' || !saver_has_bmp_ext(de->d_name)) continue;
+            if (g_saver_count >= SAVER_MAX) break;
+            snprintf(g_saver_names[g_saver_count], sizeof(g_saver_names[0]), "%s", de->d_name);
+            g_saver_count++;
+        }
+        closedir(d);
+    }
+    if (g_saver_count > 1) qsort(g_saver_names, (size_t)g_saver_count, sizeof(g_saver_names[0]), saver_cmp);
+    int changed = (g_saver_count != oldn);
+    if (!changed) {
+        for (int i = 0; i < g_saver_count; i++) {
+            if (strcmp(g_saver_names[i], old[i]) != 0) { changed = 1; break; }
+        }
+    }
+    if (changed) {
+        if (g_saver_idx >= g_saver_count) g_saver_idx = 0;
+        logmsg("saver rescan count=%d", g_saver_count);
+    }
+}
+
+static void bg_reload_if_changed(const char *path)
 {
     struct stat st;
-    if (stat(BG_PATH, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 54) {
-        if (g_bg_map) {
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 54) {
+        if (g_bg_map && strcmp(g_bg_cur, path) == 0) {
             bg_unload();
             g_bg_size = -1;
             logmsg("background absent, use default");
         }
         return;
     }
-    if (g_bg_map && st.st_mtime == g_bg_mtime && st.st_size == g_bg_size)
+    if (g_bg_map && strcmp(g_bg_cur, path) == 0 && st.st_mtime == g_bg_mtime && st.st_size == g_bg_size)
         return;
     bg_unload();
-    int fd = open(BG_PATH, O_RDONLY);
+    int fd = open(path, O_RDONLY);
     if (fd < 0) { g_bg_size = -1; return; }
     void *m = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
     close(fd);
@@ -632,7 +688,8 @@ static void bg_reload_if_changed(void)
     g_bg_w = w; g_bg_h = h; g_bg_bpp = bpp; g_bg_topdown = topdown; g_bg_stride = stride;
     g_bg_mtime = st.st_mtime;
     g_bg_size = st.st_size;
-    logmsg("background loaded w=%d h=%d bpp=%d topdown=%d size=%lld", w, h, bpp, topdown, (long long)st.st_size);
+    snprintf(g_bg_cur, sizeof(g_bg_cur), "%s", path);
+    logmsg("background loaded %s w=%d h=%d bpp=%d topdown=%d size=%lld", path, w, h, bpp, topdown, (long long)st.st_size);
 }
 
 /* 整屏绘制背景(横屏逻辑 800x480 -> 物理 fb 旋转)，无背景时填充默认色 */
@@ -830,7 +887,9 @@ static void theme_reload_if_changed(void)
  * mode N: 0=关闭待机 1=仅屏保 2=先屏保再熄屏(默认) 3=仅熄屏
  * standby_min N: 无操作进入待机分钟数（默认 1）
  * screenoff_min N: 屏保后多久熄屏分钟数（默认 5，仅 mode=2 使用）
- * 屏保：黑底大时钟+日期；熄屏：黑屏 + 背光调 0；字幕/状态/音量 OSD 变化即视为操作并唤醒。 */
+ * saver_sec N: 屏保照片轮播间隔秒数（默认 30，5-3600）
+ * 屏保：有 /mnt/card/background/saver/*.bmp 时全屏轮播照片，否则黑底大时钟+日期；
+ * 熄屏：黑屏 + 背光调 0；字幕/状态/音量 OSD 变化即视为操作并唤醒。 */
 #define STANDBY_PATH BG_DIR "/standby.txt"
 #define BL_BRIGHT_PATH "/sys/class/backlight/owl_backlight/brightness"
 static int g_stby_mode = 2;
@@ -997,6 +1056,7 @@ static void standby_reload_if_changed(void)
     g_stby_mode = 2;
     g_stby_min = 1;
     g_soff_min = 5;
+    g_saver_sec = 30;
     int v;
     char *line = buf;
     while (line && *line) {
@@ -1005,15 +1065,21 @@ static void standby_reload_if_changed(void)
         if (sscanf(line, "mode %d", &v) == 1 && v >= 0 && v <= 3) g_stby_mode = v;
         else if (sscanf(line, "standby_min %d", &v) == 1 && v >= 1 && v <= 120) g_stby_min = v;
         else if (sscanf(line, "screenoff_min %d", &v) == 1 && v >= 1 && v <= 120) g_soff_min = v;
+        else if (sscanf(line, "saver_sec %d", &v) == 1 && v >= 5 && v <= 3600) g_saver_sec = v;
         line = nl ? nl + 1 : NULL;
     }
-    logmsg("standby loaded mode=%d min=%d off=%d", g_stby_mode, g_stby_min, g_soff_min);
+    logmsg("standby loaded mode=%d min=%d off=%d saver_sec=%d", g_stby_mode, g_stby_min, g_soff_min, g_saver_sec);
 }
 
 /* 屏保：黑底大时钟 + 日期 + 底部唤醒提示（横屏居中） */
 static void draw_saver(void)
 {
     if (!g_fb) return;
+    /* 有屏保照片时直接全屏显示照片（由 bg_reload/ bg_render 负责）；否则退回黑底大时钟 */
+    if (g_bg_map && g_bg_px) {
+        bg_render();
+        return;
+    }
     memset(g_fb, 0, FB_BYTES);
     time_t now = time(NULL);
     struct tm tmv;
@@ -1093,7 +1159,12 @@ static void draw_ui(void)
     g_sub_dirty = 0;
     pthread_mutex_unlock(&g_sub_lock);
 
-    bg_reload_if_changed();
+    const char *bg_target = BG_PATH;
+    if (g_stby_state == 1 && g_saver_count > 0) {
+        snprintf(g_saver_path, sizeof(g_saver_path), "%s/%s", SAVER_DIR, g_saver_names[g_saver_idx]);
+        bg_target = g_saver_path;
+    }
+    bg_reload_if_changed(bg_target);
     theme_reload_if_changed();
     if (g_stby_state == 1) {
         draw_saver();
@@ -1210,7 +1281,7 @@ static void *ui_thread(void *arg)
     char prev_state[36] = "";
     char prev_sub[SUBTITLE_MAX + 1] = "";
     while (g_run) {
-        if ((ticks++ % 25) == 0) bg_mkdir_if_card();
+        if ((ticks++ % 25) == 0) { bg_mkdir_if_card(); saver_rescan(); }
         standby_reload_if_changed();
         health_tick();
         int vchg = vol_osd_poll();
@@ -1254,6 +1325,7 @@ static void *ui_thread(void *arg)
             if (g_stby_state == 0) {
                 if (idle >= g_stby_min * 60) {
                     g_stby_state = (g_stby_mode == 3) ? 2 : 1;
+                    if (g_stby_state == 1) { saver_rescan(); g_saver_idx = 0; g_saver_last = now; }
                     logmsg("standby enter state=%d idle=%d", g_stby_state, idle);
                     need = 1;
                 }
@@ -1266,8 +1338,17 @@ static void *ui_thread(void *arg)
                 }
             } else if (g_stby_state == 2 && g_stby_mode == 1) {
                 g_stby_state = 1; /* 模式改回仅屏保时从熄屏恢复屏保 */
+                saver_rescan();
+                g_saver_idx = 0;
+                g_saver_last = now;
                 need = 1;
             }
+        }
+        /* 屏保照片轮播：每 saver_sec 秒切下一张 */
+        if (g_stby_state == 1 && g_saver_count > 0 && now - g_saver_last >= g_saver_sec) {
+            g_saver_last = now;
+            g_saver_idx = (g_saver_idx + 1) % g_saver_count;
+            need = 1;
         }
         if (now != last_sec || g_sub_dirty || need) {
             last_sec = now;

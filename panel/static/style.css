@@ -1798,6 +1798,22 @@ body {
   .crop-modal .modal-header { padding: 14px 16px 12px; }
 }
 
+/* ---- 屏保照片页签 (2026-12-19) ---- */
+.saver-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 12px; font-size: 12px; color: var(--text-muted); }
+.saver-bar label { display: inline-flex; align-items: center; gap: 6px; }
+.saver-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.saver-item { display: flex; flex-direction: column; background: var(--bg-secondary); border-radius: 6px; overflow: hidden; }
+.saver-thumb { width: 100%; aspect-ratio: 5 / 3; object-fit: cover; background: #0a0a0a; display: block; }
+.saver-meta { display: flex; align-items: center; gap: 6px; padding: 6px 8px; min-width: 0; }
+.saver-name { flex: 1; color: var(--text-primary); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.saver-item .btn { flex-shrink: 0; }
+@media (max-width: 520px) {
+  .saver-list { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  #saverCard .card-header { flex-wrap: wrap; gap: 8px; }
+  #saverCard .card-header h2 { white-space: nowrap; }
+  #saverCard .card-actions { flex-wrap: wrap; }
+}
+
 /* ---- 自定义控制台布局 (2026-12-16): 卡片垂直间隔 + 区域配色行 ---- */
 #tabCustom .panel-page-inner { display: flex; flex-direction: column; gap: 16px; }
 #tabCustom .panel-page-inner > .lab-hint { margin: 0 2px; }
