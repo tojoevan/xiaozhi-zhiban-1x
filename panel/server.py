@@ -956,6 +956,54 @@ def _radio_proxy_post(path, payload, timeout=20):
         return None
 
 
+def _radio_proxy_get(path, timeout=8):
+    """GET 调 OECT 流代理（overview 等只读接口）；失败返回 None。"""
+    try:
+        with urlopen(RADIO_PROXY_BASE + path, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8", "ignore"))
+    except Exception as e:
+        logger.warning("电台代理 %s 调用失败: %s", path, e)
+        return None
+
+
+@_api_route("GET", "/api/radio/probes")
+def _api_radio_probes(handler, xwebd, body, query):
+    """代理侧各电台的检测状态，按 url 索引返回给面板（免跨域）。"""
+    ov = _radio_proxy_get("/api/overview")
+    if not isinstance(ov, dict):
+        return {"ok": False, "error": "电台代理不可达"}, 502
+    probes = {}
+    for row in ov.get("stations") or []:
+        u, p = row.get("url"), row.get("probe")
+        if u and isinstance(p, dict):
+            probes[u] = p
+    sw = ov.get("sweep") or {}
+    sweep = {k: sw.get(k) for k in ("last_at", "last_name", "last_status", "playing", "paused")}
+    return {"ok": True, "now": ov.get("now"), "probes": probes,
+            "probing": ov.get("probing") or [], "sweep": sweep}
+
+
+@_api_route("POST", "/api/radio/probe")
+def _api_radio_probe(handler, xwebd, body, query):
+    """转发电台检测：单台 {url,name} 或批量 {urls:[<=20], names:{url:name}}。"""
+    body = body if isinstance(body, dict) else {}
+    urls = body.get("urls")
+    if isinstance(urls, list):
+        targets = [u for u in urls if isinstance(u, str) and u.startswith(("http://", "https://"))][:20]
+        if not targets:
+            return {"ok": False, "error": "urls 为空或非法"}, 400
+        payload, timeout = {"urls": targets, "names": body.get("names") or {}}, 180
+    else:
+        url = body.get("url", "")
+        if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+            return {"ok": False, "error": "url 必须是 http(s) 地址"}, 400
+        payload, timeout = {"url": url, "name": body.get("name", "")}, 45
+    r = _radio_proxy_post("/probe", payload, timeout=timeout)
+    if r is None:
+        return {"ok": False, "error": "电台代理不可达"}, 502
+    return r
+
+
 @_api_route("POST", "/api/assistant/media/play")
 @_requires_xwebd
 def _api_assistant_media_play(handler, xwebd, body, query):

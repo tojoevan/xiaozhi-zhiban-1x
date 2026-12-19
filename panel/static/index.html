@@ -614,6 +614,19 @@
           <span id="radioNowText" class="radio-now-text"></span>
           <button class="btn btn-danger btn-sm" onclick="doRadioStop()">停止</button>
         </div>
+        <div class="radio-toolbar">
+          <input id="radioSearch" type="search" class="radio-search" placeholder="搜索名称 / 地区 / 类型 / 源地址" oninput="onRadioSearch(this.value)">
+          <div class="radio-tabs" id="radioTabs">
+            <button data-tab="all" class="on" onclick="setRadioTab('all')">全部</button>
+            <button data-tab="ok" onclick="setRadioTab('ok')">正常</button>
+            <button data-tab="warn" onclick="setRadioTab('warn')">部分</button>
+            <button data-tab="bad" onclick="setRadioTab('bad')">异常</button>
+            <button data-tab="none" onclick="setRadioTab('none')">未检测</button>
+          </div>
+          <button class="btn btn-ghost btn-sm" onclick="refreshRadioProbes()">刷新检测</button>
+          <button class="btn btn-ghost btn-sm" id="radioBatchBtn" onclick="probeRadioBatch()">检测当前结果（最多 20 台）</button>
+        </div>
+        <div class="radio-summary" id="radioProbeSummary">检测状态加载中…</div>
         <div id="radioList" class="radio-list"></div>
       </section>
     </div>
@@ -934,6 +947,6 @@
   </div>
 </div>
 
-<script src="/app.js?v=109"></script>
+<script src="/app.js?v=110"></script>
 </body>
 </html>

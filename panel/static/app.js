@@ -18,7 +18,7 @@ var S = {
     lightsCtrl: null,
     batteryDetail: null,
     hostHistory: null,  /* 连接地址历史: 服务端本地文件为准, 此为主线程缓存 */
-    radio: { current: null, busy: false }  /* 电台点播: current=RADIO_STATIONS[].id */
+    radio: { current: null, busy: false, probes: {}, probing: {}, busyUrls: {}, q: '', tab: 'all', loaded: false, err: '' }  /* 电台点播: current=RADIO_STATIONS[].id; probes=代理检测结果(按url) */
 };
 
 /* 在线电台列表（sair play_url 受控入口, 仅 http:// 流; 换台只改这里）
@@ -555,6 +555,7 @@ function switchTab(name) {
     if (name === 'connect') { loadHostHistory(); syncConnectTabBtn(); }
     if (name === 'device') { refreshSdcard(); refreshMemProbe(); refreshLauncherDeploy(); }
     if (name === 'custom') { refreshBackground(); refreshTheme(); refreshStandby(); }
+    if (name === 'radio') refreshRadioProbes();
     syncLogStreams(); /* 日志卡只在 classic 页签, 离开就断流, 回来再连 */
 }
 
@@ -2726,26 +2727,105 @@ function _radioStation(id) {
     return null;
 }
 
+/* ---- 电台检测状态（数据来自代理 /api/overview，经面板 /api/radio/probes 转发） ---- */
+function _radioStatus(p) {
+    if (!p) return { key: 'none', label: '未检测', cls: 'none' };
+    if (p.status === 'ok') return { key: 'ok', label: '正常', cls: 'ok' };
+    if (p.status === 'warn') return { key: 'warn', label: '部分', cls: 'warn' };
+    return { key: 'bad', label: '异常', cls: 'bad' };
+}
+
+function _radioAgo(ts) {
+    if (!ts) return '';
+    var t = Date.parse(String(ts).replace(' ', 'T'));
+    if (isNaN(t)) return ts;
+    var s = Math.max(0, Math.round((Date.now() - t) / 1000));
+    if (s < 60) return '刚刚';
+    if (s < 3600) return Math.floor(s / 60) + ' 分钟前';
+    if (s < 86400) return Math.floor(s / 3600) + ' 小时前';
+    return Math.floor(s / 86400) + ' 天前';
+}
+
+function _radioProbeMeta(p, probing) {
+    if (probing) return '检测中…';
+    if (!p) return '尚未检测';
+    var bits = [];
+    if (p.error) {
+        var e = String(p.error);
+        bits.push(e.length > 22 ? e.slice(0, 22) + '…' : e);
+    }
+    if (p.tested_at) bits.push(_radioAgo(p.tested_at));
+    return bits.join(' · ');
+}
+
+function _radioProbeTitle(p) {
+    if (!p) return '尚未检测';
+    var lines = ['检测时间：' + (p.tested_at || '—')];
+    if (p.kind) lines.push('类型：' + p.kind);
+    if (p.latency_ms != null) lines.push('延迟：' + p.latency_ms + ' ms');
+    if (p.kbps != null) lines.push('码率：' + p.kbps + ' kbps');
+    if (p.error) lines.push('错误：' + p.error);
+    return lines.join('\n');
+}
+
+function _radioFiltered() {
+    var q = (S.radio.q || '').trim().toLowerCase();
+    var tab = S.radio.tab || 'all';
+    var probes = S.radio.probes || {};
+    var out = [];
+    for (var i = 0; i < RADIO_STATIONS.length; i++) {
+        var s = RADIO_STATIONS[i];
+        if (tab !== 'all' && _radioStatus(probes[s.url]).key !== tab) continue;
+        if (q && [s.name, s.region, s.rate, s.url].join(' ').toLowerCase().indexOf(q) < 0) continue;
+        out.push(s);
+    }
+    return out;
+}
+
+function _renderRadioSummary() {
+    var el = $('radioProbeSummary');
+    if (!el) return;
+    if (S.radio.err) { el.textContent = '检测状态不可用：' + S.radio.err; return; }
+    if (!S.radio.loaded) { el.textContent = '检测状态加载中…'; return; }
+    var probes = S.radio.probes || {}, cnt = { ok: 0, warn: 0, bad: 0, none: 0 };
+    for (var i = 0; i < RADIO_STATIONS.length; i++) cnt[_radioStatus(probes[RADIO_STATIONS[i].url]).key]++;
+    var sw = S.radio.sweep || {};
+    var extra = sw.last_at ? ' · 最近巡检 ' + String(sw.last_at).slice(11) + (sw.last_name ? ' ' + sw.last_name : '') : '';
+    el.textContent = '共 ' + RADIO_STATIONS.length + ' 台 · 正常 ' + cnt.ok + ' · 部分 ' + cnt.warn + ' · 异常 ' + cnt.bad + ' · 未检测 ' + cnt.none + extra;
+}
+
 function renderRadio() {
     var box = $('radioList');
     if (!box) return;
     var cur = S.radio.current;
     var locked = !S.wl.sair || S.radio.busy;
+    var probes = S.radio.probes || {};
+    var list = _radioFiltered();
     var html = '';
-    for (var i = 0; i < RADIO_STATIONS.length; i++) {
-        var s = RADIO_STATIONS[i];
+    for (var i = 0; i < list.length; i++) {
+        var s = list[i];
         var active = cur === s.id;
+        var p = probes[s.url];
+        var st = _radioStatus(p);
+        var probing = S.radio.probing[s.url] || S.radio.busyUrls[s.url];
+        var pill = probing
+            ? '<span class="probe-pill probing">检测中…</span>'
+            : '<span class="probe-pill ' + st.cls + '">' + st.label + '</span>';
+        var title = _radioProbeTitle(p);
         html += '<div class="radio-item' + (active ? ' active' : '') + '">'
             + '<div class="radio-info">'
             + '<span class="radio-name" title="' + escapeHtml(s.name) + '">' + escapeHtml(s.name) + '</span>'
             + '<span class="radio-meta">' + escapeHtml(s.region || '') + (s.rate ? ' · ' + escapeHtml(s.rate) : '') + '</span>'
+            + '<span class="radio-probe" title="' + escapeHtml(title) + '">' + pill + '<span class="radio-probe-meta">' + escapeHtml(_radioProbeMeta(p, probing)) + '</span></span>'
             + '</div>'
             + (active ? '<span class="radio-tag">播放中</span>' : '')
             + '<button class="btn ' + (active ? 'btn-ghost' : 'btn-accent') + ' btn-sm" onclick="doRadioPlay(\'' + s.id + '\')"' + (locked ? ' disabled' : '') + '>' + (active ? '重播' : '播放') + '</button>'
+            + '<button class="btn btn-ghost btn-sm" onclick="doRadioProbe(\'' + s.id + '\')"' + (probing ? ' disabled' : '') + '>检测</button>'
             + '</div>';
     }
-    if (!html) html = '<div class="empty-state">暂无电台</div>';
+    if (!html) html = '<div class="empty-state">' + (S.radio.q || S.radio.tab !== 'all' ? '没有匹配的电台' : '暂无电台') + '</div>';
     box.innerHTML = html;
+    _renderRadioSummary();
     var bar = $('radioNow');
     if (bar) {
         var st = cur ? _radioStation(cur) : null;
@@ -2793,6 +2873,80 @@ async function doRadioStop() {
     } else {
         toast('停止失败: ' + ((r && (r.error || r.message)) || '未知错误'), 'error');
     }
+    renderRadio();
+}
+
+function onRadioSearch(v) {
+    S.radio.q = v || '';
+    renderRadio();
+}
+
+function setRadioTab(tab) {
+    S.radio.tab = tab;
+    var box = $('radioTabs');
+    if (box) [].forEach.call(box.children, function(b) { b.classList.toggle('on', b.getAttribute('data-tab') === tab); });
+    renderRadio();
+}
+
+async function refreshRadioProbes() {
+    var r = await api('/api/radio/probes', { timeout: 12000 });
+    if (r && r.ok) {
+        S.radio.probes = r.probes || {};
+        S.radio.probing = {};
+        (r.probing || []).forEach(function(u) { S.radio.probing[u] = true; });
+        S.radio.sweep = r.sweep || {};
+        S.radio.loaded = true;
+        S.radio.err = '';
+    } else {
+        S.radio.err = (r && r.error) || '电台代理不可达';
+    }
+    renderRadio();
+}
+
+async function doRadioProbe(id) {
+    var st = _radioStation(id);
+    if (!st || S.radio.busyUrls[st.url]) return;
+    S.radio.busyUrls[st.url] = true;
+    renderRadio();
+    var r = await api('/api/radio/probe', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: st.url, name: st.name }), timeout: 45000
+    });
+    delete S.radio.busyUrls[st.url];
+    if (r && r.status) {
+        S.radio.probes[st.url] = r;
+        toast('检测完成：' + st.name + ' → ' + _radioStatus(r).label, r.status === 'ok' ? 'success' : 'info');
+    } else {
+        toast('检测失败：' + ((r && (r.error || r.message)) || '未知错误'), 'error');
+    }
+    renderRadio();
+}
+
+async function probeRadioBatch() {
+    var rows = _radioFiltered().slice(0, 20);
+    if (!rows.length) return;
+    var btn = $('radioBatchBtn');
+    var urls = [], names = {};
+    rows.forEach(function(s) { urls.push(s.url); names[s.url] = s.name; S.radio.busyUrls[s.url] = true; });
+    if (btn) { btn.disabled = true; btn.textContent = '检测中（' + urls.length + ' 台）…'; }
+    renderRadio();
+    var r = await api('/api/radio/probe', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ urls: urls, names: names }), timeout: 190000
+    });
+    var list = (r && r.results) || [];
+    rows.forEach(function(s) { delete S.radio.busyUrls[s.url]; });
+    if (list.length) {
+        var ok = 0;
+        list.forEach(function(x) {
+            if (x && x.url) S.radio.probes[x.url] = x;
+            if (x && x.status === 'ok') ok++;
+        });
+        toast('批量检测完成：' + list.length + ' 台，正常 ' + ok + '，其余 ' + (list.length - ok), ok < list.length ? 'info' : 'success');
+    } else {
+        toast('批量检测失败：' + ((r && (r.error || r.message)) || '未知错误'), 'error');
+    }
+    if (btn) { btn.disabled = false; btn.textContent = '检测当前结果（最多 20 台）'; }
     renderRadio();
 }
 
