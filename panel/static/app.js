@@ -18,7 +18,7 @@ var S = {
     lightsCtrl: null,
     batteryDetail: null,
     hostHistory: null,  /* 连接地址历史: 服务端本地文件为准, 此为主线程缓存 */
-    radio: { current: null, busy: false, q: '' }  /* 电台点播: current=RADIO_STATIONS[].id */
+    radio: { current: null, busy: false, q: '', cat: 'all', sort: 'cat' }  /* 电台点播: current=RADIO_STATIONS[].id */
 };
 
 /* 在线电台列表（sair play_url 受控入口, 仅 http:// 流; 换台只改这里）
@@ -2742,15 +2742,50 @@ function _radioStation(id) {
     return null;
 }
 
-function _radioFiltered() {
-    var q = (S.radio.q || '').trim().toLowerCase();
-    var out = [];
-    for (var i = 0; i < RADIO_STATIONS.length; i++) {
-        var s = RADIO_STATIONS[i];
-        if (q && [s.name, s.region, s.rate, s.url].join(' ').toLowerCase().indexOf(q) < 0) continue;
-        out.push(s);
-    }
-    return out;
+var RADIO_CATS = ['新闻', '音乐', '交通', '综合', '财经', '文化', '曲艺', '脱口秀', '少儿', '国际', '其他'];
+
+function _radioCat(s) {
+    var r = s.region || '';
+    var p = r.split('·')[0].trim();
+    var hit = _radioCatMatch(p) || _radioCatMatch(r);
+    return hit || '其他';
+}
+
+function _radioCatMatch(t) {
+    if (!t) return '';
+    if (t.indexOf('国际') === 0) return '国际';
+    if (t.indexOf('脱口秀') >= 0) return '脱口秀';
+    if (/少儿|儿童/.test(t)) return '少儿';
+    if (/相声|评书|故事|戏曲|广播剧/.test(t)) return '曲艺';
+    if (/音乐|金曲|流行|古典|怀旧|国风|高保真|游戏/.test(t)) return '音乐';
+    if (t.indexOf('交通') >= 0) return '交通';
+    if (/新闻|资讯|军事/.test(t)) return '新闻';
+    if (t.indexOf('财经') >= 0) return '财经';
+    if (/综合|城市生活|南京|乡村/.test(t)) return '综合';
+    if (/文艺|文化|文学|历史|知识|教育|英语|时尚|体育|娱乐|旅游|文旅|民族/.test(t)) return '文化';
+    return '';
+}
+
+function _radioItemHtml(s, cur, locked) {
+    var active = cur === s.id;
+    return '<div class="radio-item' + (active ? ' active' : '') + '">'
+        + '<div class="radio-info">'
+        + '<span class="radio-name" title="' + escapeHtml(s.name) + '">' + escapeHtml(s.name) + '</span>'
+        + '<span class="radio-meta">' + escapeHtml(s.region || '') + (s.rate ? ' · ' + escapeHtml(s.rate) : '') + '</span>'
+        + '</div>'
+        + (active ? '<span class="radio-tag">播放中</span>' : '')
+        + '<button class="btn ' + (active ? 'btn-ghost' : 'btn-accent') + ' btn-sm" onclick="doRadioPlay(\'' + s.id + '\')"' + (locked ? ' disabled' : '') + '>' + (active ? '重播' : '播放') + '</button>'
+        + '</div>';
+}
+
+function _radioGridHtml(list, cur, locked) {
+    var h = '<div class="radio-grid">';
+    for (var i = 0; i < list.length; i++) h += _radioItemHtml(list[i], cur, locked);
+    return h + '</div>';
+}
+
+function _radioByName(a, b) {
+    return a.name.localeCompare(b.name, 'zh-Hans-CN');
 }
 
 function renderRadio() {
@@ -2758,21 +2793,53 @@ function renderRadio() {
     if (!box) return;
     var cur = S.radio.current;
     var locked = !S.wl.sair || S.radio.busy;
-    var list = _radioFiltered();
-    var html = '';
-    for (var i = 0; i < list.length; i++) {
-        var s = list[i];
-        var active = cur === s.id;
-        html += '<div class="radio-item' + (active ? ' active' : '') + '">'
-            + '<div class="radio-info">'
-            + '<span class="radio-name" title="' + escapeHtml(s.name) + '">' + escapeHtml(s.name) + '</span>'
-            + '<span class="radio-meta">' + escapeHtml(s.region || '') + (s.rate ? ' · ' + escapeHtml(s.rate) : '') + '</span>'
-            + '</div>'
-            + (active ? '<span class="radio-tag">播放中</span>' : '')
-            + '<button class="btn ' + (active ? 'btn-ghost' : 'btn-accent') + ' btn-sm" onclick="doRadioPlay(\'' + s.id + '\')"' + (locked ? ' disabled' : '') + '>' + (active ? '重播' : '播放') + '</button>'
-            + '</div>';
+    var q = (S.radio.q || '').trim().toLowerCase();
+    var cat = S.radio.cat || 'all';
+    var sort = S.radio.sort || 'cat';
+    var searched = [];
+    for (var i = 0; i < RADIO_STATIONS.length; i++) {
+        var s = RADIO_STATIONS[i];
+        if (q && [s.name, s.region, s.rate, s.url].join(' ').toLowerCase().indexOf(q) < 0) continue;
+        searched.push(s);
     }
-    if (!html) html = '<div class="empty-state">' + (S.radio.q ? '没有匹配的电台' : '暂无电台') + '</div>';
+    var catsBox = $('radioCats');
+    if (catsBox) {
+        var counts = {};
+        for (var k = 0; k < searched.length; k++) {
+            var c = _radioCat(searched[k]);
+            counts[c] = (counts[c] || 0) + 1;
+        }
+        var ch = '<button class="radio-cat' + (cat === 'all' ? ' active' : '') + '" onclick="onRadioCat(\'all\')">全部 <i>' + searched.length + '</i></button>';
+        for (var ci = 0; ci < RADIO_CATS.length; ci++) {
+            var cname = RADIO_CATS[ci];
+            if (!counts[cname]) continue;
+            ch += '<button class="radio-cat' + (cat === cname ? ' active' : '') + '" onclick="onRadioCat(\'' + cname + '\')">' + cname + ' <i>' + counts[cname] + '</i></button>';
+        }
+        catsBox.innerHTML = ch;
+    }
+    var list = [];
+    for (var j = 0; j < searched.length; j++) {
+        if (cat === 'all' || _radioCat(searched[j]) === cat) list.push(searched[j]);
+    }
+    var html = '';
+    if (sort === 'name') {
+        list.sort(_radioByName);
+        html = _radioGridHtml(list, cur, locked);
+    } else {
+        var groups = {};
+        for (var g = 0; g < list.length; g++) {
+            var gc = _radioCat(list[g]);
+            (groups[gc] = groups[gc] || []).push(list[g]);
+        }
+        for (var gi = 0; gi < RADIO_CATS.length; gi++) {
+            var gname = RADIO_CATS[gi];
+            var arr = groups[gname];
+            if (!arr || !arr.length) continue;
+            arr.sort(_radioByName);
+            html += '<div class="radio-group-title">' + gname + '<span>' + arr.length + '</span></div>' + _radioGridHtml(arr, cur, locked);
+        }
+    }
+    if (!html) html = '<div class="empty-state">' + (q || cat !== 'all' ? '没有匹配的电台' : '暂无电台') + '</div>';
     box.innerHTML = html;
     var bar = $('radioNow');
     if (bar) {
@@ -2826,6 +2893,16 @@ async function doRadioStop() {
 
 function onRadioSearch(v) {
     S.radio.q = v || '';
+    renderRadio();
+}
+
+function onRadioCat(c) {
+    S.radio.cat = c || 'all';
+    renderRadio();
+}
+
+function onRadioSort(v) {
+    S.radio.sort = v === 'name' ? 'name' : 'cat';
     renderRadio();
 }
 
