@@ -657,3 +657,12 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - 布局（`app.js v103` / `style.css v56`）：电台列表由单列改为 grid `repeat(auto-fill, minmax(250px,1fr))`，宽屏 4 列、较窄 3/2 列、手机 1 列；电台项结构改为 `.radio-info` 两行（名称 + 类型说明，超长省略并带 title），右侧保留播放/重播按钮。
 
 - 刷新状态恢复（`app.js v104`）：当前电台 id 持久化到 `localStorage['zb_radio_current']`（播放成功写入、停止成功清除），页面初始化读回填入 `S.radio.current`，修复刷新后「正在播放 / 停止」条和列表「播放中/重播」不显示的问题。局限：若在设备端通过语音/其它端停止，面板刷新后仍会显示上次电台（待固件 status 暴露媒体状态后再精确同步）。
+
+---
+
+## 40. sair 固件新增 media_playing（2026-12-19，sair 4.2.7 / xwebd 1.6.4）
+
+- **sair**：`platform_power.c` 新增 `platform_media_stream_playing()`（`g_stream_mp != NULL`，仅电台直播流，不含提示音）；`api_server_write_status()` 的 `/tmp/sair_status.json` 增加 `"media_playing":true|false`；`play_url` / `stop_media` 命令处理成功后调用 `api_server_write_status()` 刷新状态文件。
+- **xwebd**：`handle_get_assistant_status` 解析 `media_playing` 并在 `/api/assistant/status` 返回（boolean）。
+- **面板**：`/api/status` 透传 `media_playing`；`refreshStatus`（5s 轮询）收到 `false` 时清除 `S.radio.current` 与 localStorage，解决设备端语音/其他端停止后刷新仍显示「正在播放」的局限。`app.js v105`。
+- **部署实测**：sair 4.2.7 经 `/api/assistant/upgrade` 热更新（pid 359 不变）；xwebd 1.6.4 经 `/api/self-update` 冷更新（重启约 9s 恢复，pid 313）。`POST /api/assistant/media/play` → `media_playing:true`，`stop` → `false`，面板 `/api/status` 透传一致。

@@ -103,15 +103,17 @@ static int write_file_atomic(const char *path, const char *data, int len)
 void api_server_write_status(void)
 {
     xiaozhi_state_t state = state_machine_get_state(&g_app.sm);
+    extern int platform_media_stream_playing(void);
     char esc_code[256];
     json_escape(g_app.config.activation_code, esc_code, sizeof(esc_code));
     char buf[512];
     int len = snprintf(buf, sizeof(buf),
-        "{\"state\":\"%s\",\"version\":\"%s\",\"activation_code\":\"%s\",\"activated\":%s}\n",
+        "{\"state\":\"%s\",\"version\":\"%s\",\"activation_code\":\"%s\",\"activated\":%s,\"media_playing\":%s}\n",
         state_to_string(state),
         XIAOZHI_VERSION,
         esc_code,
-        g_app.config.has_ws_config ? "true" : "false");
+        g_app.config.has_ws_config ? "true" : "false",
+        platform_media_stream_playing() ? "true" : "false");
     write_file_atomic("/tmp/sair_status.json", buf, len);
 }
 
@@ -654,6 +656,7 @@ void api_server_check_commands(void)
         {
             int r = platform_media_play_url(url);
             PLOG_I(TAG, "电台播放命令: url=%s -> %d", url, r);
+            api_server_write_status();
         }
     }
     else if (strcmp(cmd, "stop_media") == 0)
@@ -661,6 +664,7 @@ void api_server_check_commands(void)
         extern int platform_media_stop_stream(void);
         int r = platform_media_stop_stream();
         PLOG_I(TAG, "电台停止命令 -> %d", r);
+        api_server_write_status();
     }
     else if (strcmp(cmd, "poweroff") == 0)
     {

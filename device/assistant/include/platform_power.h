@@ -75,6 +75,12 @@ int platform_media_is_playing(void);
 int platform_media_play_url(const char *url);
 
 /**
+ * @brief 在线电台直播流是否正在播放（仅直播流, 不含提示音）
+ * @return 1=播放中, 0=空闲
+ */
+int platform_media_stream_playing(void);
+
+/**
  * @brief 停止电台直播流
  * @return 0=已停止, -1=没有在播的流
  */

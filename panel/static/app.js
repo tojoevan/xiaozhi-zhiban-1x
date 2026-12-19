@@ -80,6 +80,16 @@ function radioSaveCurrent(id) {
     } catch (e) {}
 }
 
+/* 固件 media_playing 同步: 设备端已停止(语音/其他端停止)时清除面板「正在播放」状态 */
+function syncRadioFromDevice(playing) {
+    if (playing) return;
+    if (S.radio.current) {
+        S.radio.current = null;
+        radioSaveCurrent(null);
+        renderRadio();
+    }
+}
+
 /* 设备助手固件内置 MCP 工具（与 sair mcp_handler.c 同步维护，只读参考） */
 var MCP_TOOLS = [
     { name: 'self.get_device_status', desc: '查设备状态：电量、音量、CPU、内存' },
@@ -1815,6 +1825,7 @@ async function refreshStatus() {
         $('devMem').textContent = formatMem(d.mem_free_kb, d.mem_total_kb, d.mem_cached_kb);
         $('devDisk').textContent = formatDisk(d.disk_used_kb, d.disk_total_kb);
         syncConnDevCard(d); /* 连接页右侧状态卡同步 */
+        if (typeof d.media_playing === 'boolean') syncRadioFromDevice(d.media_playing);
         S._tick = (S._tick || 0) + 1;
         /* 2026-12-13: 电量/插件详情降到 30s。原来每次 5s 刷新都会连带 refreshPlugins(),
            设备端每个请求 fork 一个子进程 + 读 /proc, 在只剩 1~2MB 空闲内存时太贵。 */

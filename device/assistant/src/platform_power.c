@@ -212,6 +212,11 @@ fail_stop:
  * 因此单独保存 handle, 由 stop_media 命令显式停止 */
 static void *g_stream_mp = NULL;
 
+int platform_media_stream_playing(void)
+{
+    return g_stream_mp != NULL;
+}
+
 int platform_media_play_url(const char *url)
 {
     if (!url || !*url)

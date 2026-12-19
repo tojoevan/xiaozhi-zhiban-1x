@@ -388,6 +388,8 @@ def _api_status(handler, xwebd, body, query):
                 result["assistant_version"] = sair_status["version"]
             result["assistant_installed"] = sair_status.get("installed", False)
             result["assistant_running"] = sair_status.get("running", False)
+            if "media_playing" in sair_status:
+                result["media_playing"] = sair_status["media_playing"]
             if "activation_code" in sair_status:
                 result["activation_code"] = sair_status["activation_code"]
             if "ws_url" in sair_status:

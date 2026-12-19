@@ -1728,6 +1728,7 @@ static int handle_get_assistant_status(int fd, const char *body, const char *que
     int pid = 0;
     int native_running = 0;
     int activated = 0;
+    int media_playing = 0;
     int backup_exists = (access(XWEBD_SAIR_BACKUP, F_OK) == 0);
     char version[32] = "";
     char state[32] = "";
@@ -1770,6 +1771,10 @@ static int handle_get_assistant_status(int fd, const char *body, const char *que
                     int act_val = parse_json_bool(sbuf, "activated");
                     activated = (act_val == 1) ? 1 : 0;
                 }
+                {
+                    int mp_val = parse_json_bool(sbuf, "media_playing");
+                    media_playing = (mp_val == 1) ? 1 : 0;
+                }
             }
         }
 
@@ -1797,9 +1802,9 @@ static int handle_get_assistant_status(int fd, const char *body, const char *que
 
     char buf[4096];
     snprintf(buf, sizeof(buf),
-        "{\"installed\":%s,\"running\":%s,\"native_running\":%s,\"pid\":%d,\"native_backup_exists\":%s,\"state\":\"%s\",\"version\":\"%s\",\"activation_code\":\"%s\",\"activated\":%s,\"ws_url\":\"%s\",\"ws_token\":\"%s\",\"log_level\":\"%s\"}",
+        "{\"installed\":%s,\"running\":%s,\"native_running\":%s,\"pid\":%d,\"native_backup_exists\":%s,\"state\":\"%s\",\"version\":\"%s\",\"activation_code\":\"%s\",\"activated\":%s,\"media_playing\":%s,\"ws_url\":\"%s\",\"ws_token\":\"%s\",\"log_level\":\"%s\"}",
         installed ? "true" : "false", running ? "true" : "false", native_running ? "true" : "false", pid,
-        backup_exists ? "true" : "false", esc_state, esc_version, esc_activation, activated ? "true" : "false", esc_ws_url, esc_ws_token, esc_log_level);
+        backup_exists ? "true" : "false", esc_state, esc_version, esc_activation, activated ? "true" : "false", media_playing ? "true" : "false", esc_ws_url, esc_ws_token, esc_log_level);
     return send_json(fd, 200, buf);
 }
 
