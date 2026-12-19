@@ -707,3 +707,9 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - 服务：`/etc/systemd/system/zhiban-panel.service`，`WorkingDirectory=/opt/zhiban-panel/panel`，`ExecStart=/usr/bin/python3 .../control_panel.py --host 0.0.0.0 --port 3000 --device-host 192.168.1.19 --no-browser`，`Restart=always`；`systemctl enable --now zhiban-panel`。
 - 访问：`http://192.168.1.7:3000`；启动日志确认 xwebd 192.168.1.19:8080 连接成功；`/api/xwebd/config` 返回正常。端口 3000（8080 被本机 docker 占用，不影响）。
 - 限制：OECT 无 adb（仅无线模式）；内核「部署 launcher」需 ssh 构建机 67.215.237.94，OECT 公钥未授权（Permission denied）；面板更新时重新 `git archive` 解包并 `systemctl restart zhiban-panel`。
+
+## 36. 面板图片本地缓存（2026-12-19）
+
+- 问题：打开「自定义控制台」会下载 bg.bmp（约 1.1MB），「屏保照片」每张 saver BMP 都整张下载做缩略图；此前每次打开都重新从设备读 SD 卡。
+- 方案（panel/server.py）：`/api/files/download` 对图片（.bmp/.jpg/.jpeg/.png）按 `路径+v` 缓存到 `panel/.cache/files/`（.bin + .json，原子写）；前端从目录列表取 `mtime-size` 作 `v`，未变直接回缓存，变了才回源并覆盖缓存；上传（/api/files/upload）与删除（DELETE /api/files/download）使对应路径缓存失效。带 v 的请求返回 `Cache-Control: private, max-age=86400`（浏览器自身也缓存）；theme/standby 等小文本不走缓存。
+- 实测（本机 + OECT）：首次 0.43s，带同 v 二次 0.004s（本机）/ 0.05s（OECT 局域网），字节一致；错误 v 会回源刷新；上传覆盖后缓存条目被清除。`app.js?v=123`，`.gitignore` 加 `panel/.cache/`。OECT 已部署并重启 `zhiban-panel`。
