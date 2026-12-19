@@ -65,6 +65,21 @@ var RADIO_STATIONS = [
     { id: 'njzh', name: '内江综合广播', region: '综合', rate: '内江广播 · HLS', url: 'https://www.scnj.tv/hls_njtv/live/zhgb.m3u8' }
 ];
 
+/* 当前电台 id 持久化到 localStorage: 页面刷新后恢复「正在播放 / 停止」状态 */
+var RADIO_CURRENT_KEY = 'zb_radio_current';
+function radioLoadCurrent() {
+    try {
+        var id = localStorage.getItem(RADIO_CURRENT_KEY);
+        return (id && _radioStation(id)) ? id : null;
+    } catch (e) { return null; }
+}
+function radioSaveCurrent(id) {
+    try {
+        if (id) localStorage.setItem(RADIO_CURRENT_KEY, id);
+        else localStorage.removeItem(RADIO_CURRENT_KEY);
+    } catch (e) {}
+}
+
 /* 设备助手固件内置 MCP 工具（与 sair mcp_handler.c 同步维护，只读参考） */
 var MCP_TOOLS = [
     { name: 'self.get_device_status', desc: '查设备状态：电量、音量、CPU、内存' },
@@ -2602,6 +2617,7 @@ async function doRadioPlay(id) {
     S.radio.busy = false;
     if (r && r.ok) {
         S.radio.current = id;
+        radioSaveCurrent(id);
         toast('开始播放：' + st.name, 'success');
     } else {
         toast('播放失败: ' + ((r && (r.error || r.message)) || '未知错误'), 'error');
@@ -2617,6 +2633,7 @@ async function doRadioStop() {
     S.radio.busy = false;
     if (r && r.ok) {
         S.radio.current = null;
+        radioSaveCurrent(null);
         toast('已停止播放', 'success');
     } else {
         toast('停止失败: ' + ((r && (r.error || r.message)) || '未知错误'), 'error');
@@ -4542,6 +4559,7 @@ document.addEventListener('DOMContentLoaded', function() {
     updateSairLocks();
     restoreConnection();
     renderMcpTools();
+    S.radio.current = radioLoadCurrent();
     renderRadio();
 
     /* 后台标签页暂停设备轮询(2026-08-31 性能优化):
