@@ -415,7 +415,7 @@ body {
   border-radius: 3px 0 0 3px;
   transition: background 0.25s ease, box-shadow 0.25s ease;
 }
-.card:hover { background: var(--bg-card-hover); border-color: var(--border-hover); box-shadow: var(--shadow-hover); transform: translateY(-1px); }
+.card:hover { background: var(--bg-card-hover); border-color: var(--border-hover); }
 .card:hover::before {
   background: linear-gradient(to bottom,
     transparent 0%,
