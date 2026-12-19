@@ -13,6 +13,7 @@ server.py — Panel HTTP 服务器
 - sair：Assistant 二进制文件名（平台约束不可改名），所有请求通过 xwebd 转发
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -1078,21 +1079,100 @@ def _api_memory_probe(handler, xwebd, body, query):
     }
 
 
+# ---- 图片本地缓存（面板所在机器磁盘）----
+# 打开「自定义控制台/屏保照片」时浏览器会下载 bg.bmp 与 saver/*.bmp；直接从设备读会每次
+# 重读 SD 卡（每张 800x480 BMP ≈ 1.1MB，张数多时明显卡顿）。这里按 路径+版本 缓存：
+# 前端从目录列表拿到 mtime/size 作 v 参数，未变则直接回缓存，变了才回源设备；上传/删除时失效。
+FILE_CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache", "files")
+_FILE_CACHE_EXTS = (".bmp", ".jpg", ".jpeg", ".png")
+
+
+def _file_cache_paths(file_path):
+    key = hashlib.sha1(file_path.encode("utf-8")).hexdigest()
+    return (os.path.join(FILE_CACHE_DIR, key + ".bin"),
+            os.path.join(FILE_CACHE_DIR, key + ".json"))
+
+
+def _file_cache_load(file_path, version=None):
+    bin_p, meta_p = _file_cache_paths(file_path)
+    try:
+        with open(meta_p, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+        if version is not None and meta.get("v") != version:
+            return None
+        with open(bin_p, "rb") as f:
+            data = f.read()
+        if len(data) != meta.get("size"):
+            return None
+        return data, meta
+    except Exception:
+        return None
+
+
+def _file_cache_store(file_path, version, content_type, data):
+    try:
+        os.makedirs(FILE_CACHE_DIR, exist_ok=True)
+        bin_p, meta_p = _file_cache_paths(file_path)
+        tmp = bin_p + ".tmp.%d" % os.getpid()
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, bin_p)
+        with open(meta_p + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"path": file_path, "v": version, "ctype": content_type, "size": len(data)}, f)
+        os.replace(meta_p + ".tmp", meta_p)
+    except Exception as e:
+        logger.warning("写图片缓存失败: %s (%s)", file_path, e)
+
+
+def _file_cache_invalidate(file_path):
+    if not file_path:
+        return
+    for p in _file_cache_paths(file_path):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
 @_api_route("GET", "/api/files/download")
 @_requires_xwebd
 def _api_files_download(handler, xwebd, body, query):
     file_path = query.get("path", [""])[0] if query else ""
     if not file_path:
         return {"error": "path parameter required"}, 400
-    logger.info("下载设备文件: %s", file_path)
+    version = query.get("v", [None])[0] if query else None
+    if not version:
+        version = None
+    cacheable = file_path.lower().endswith(_FILE_CACHE_EXTS)
+    cached = _file_cache_load(file_path, version) if cacheable else None
+    if cached:
+        data, meta = cached
+        content_type = meta.get("ctype") or "application/octet-stream"
+    else:
+        logger.info("下载设备文件: %s", file_path)
+        try:
+            url = f"http://{xwebd.host}:{xwebd.port}/api/files/download?path={url_quote(file_path, safe='')}"
+            req = Request(url)
+            with urlopen(req, timeout=30) as resp:
+                content_type = resp.headers.get("Content-Type", "application/octet-stream")
+                # 先把正文读完再发响应头: 否则头一发出再抛异常, 客户端会收到
+                # "200 + 0 字节"的空文件, 而不是可读的错误 JSON。(2026-12-13)
+                data = resp.read()
+            if cacheable:
+                _file_cache_store(file_path, version, content_type, data)
+        except HTTPError as e:
+            # 设备端拒绝(如 400 越权路径): 透传状态码
+            try:
+                err = json.loads(e.read().decode("utf-8"))
+                if not isinstance(err, dict):
+                    err = {}
+            except Exception:
+                err = {}
+            err.setdefault("error", f"HTTP {e.code}")
+            return err, e.code
+        except Exception as e:
+            return {"error": str(e)}, 500
     try:
-        url = f"http://{xwebd.host}:{xwebd.port}/api/files/download?path={url_quote(file_path, safe='')}"
-        req = Request(url)
-        with urlopen(req, timeout=30) as resp:
-            content_type = resp.headers.get("Content-Type", "application/octet-stream")
-            # 先把正文读完再发响应头: 否则头一发出再抛异常, 客户端会收到
-            # "200 + 0 字节"的空文件, 而不是可读的错误 JSON。(2026-12-13)
-            data = resp.read()
         handler.send_response(200)
         handler.send_header("Content-Type", content_type)
         # Content-Disposition 也是头, 纯 str 发送会按 latin-1 编码 → 中文文件名
@@ -1104,18 +1184,11 @@ def _api_files_download(handler, xwebd, body, query):
                             'attachment; filename="%s"; filename*=UTF-8\'\'%s'
                             % (_ascii_name, url_quote(_base_name, safe='')))
         handler.send_header("Content-Length", str(len(data)))
+        # 带 v 的图片 URL 版本变了才失效，浏览器也可直接缓存。
+        if cacheable and version:
+            handler.send_header("Cache-Control", "private, max-age=86400")
         handler.end_headers()
         handler.wfile.write(data)
-    except HTTPError as e:
-        # 设备端拒绝(如 400 越权路径): 透传状态码
-        try:
-            err = json.loads(e.read().decode("utf-8"))
-            if not isinstance(err, dict):
-                err = {}
-        except Exception:
-            err = {}
-        err.setdefault("error", f"HTTP {e.code}")
-        return err, e.code
     except Exception as e:
         return {"error": str(e)}, 500
     return _STREAM_SENTINEL
@@ -1128,7 +1201,9 @@ def _api_files_delete(handler, xwebd, body, query):
     if not file_path:
         return {"error": "path parameter required"}, 400
     logger.info("删除设备文件: %s", file_path)
-    return xwebd._request("DELETE", f"/api/files/download?path={url_quote(file_path, safe='')}")
+    r = xwebd._request("DELETE", f"/api/files/download?path={url_quote(file_path, safe='')}")
+    _file_cache_invalidate(file_path)
+    return r
 
 
 @_api_route("POST", "/api/files/cleanup")
@@ -1158,6 +1233,7 @@ def _api_files_upload(handler, xwebd, body, query):
         try:
             with urlopen(req, timeout=60) as resp:
                 resp_data = json.loads(resp.read())
+                _file_cache_invalidate(os.path.join(target_path, filename))
                 return resp_data
         except Exception as e:
             return {"ok": False, "error": str(e)}, 500

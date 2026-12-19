@@ -34,3 +34,6 @@ firmware/
 # 面板运行时部署状态与本地备份（不入库）
 panel/deploy_state.json
 panel/launcher_backups/
+
+# 面板运行时图片缓存（不入库）
+panel/.cache/

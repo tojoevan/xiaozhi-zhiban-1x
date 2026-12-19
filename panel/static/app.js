@@ -4242,13 +4242,13 @@ async function refreshBackground() {
     var r = await api('/api/files?path=' + encodeURIComponent(BG_DIR) + '&_t=' + Date.now());
     var d = r.data || r;
     var files = (d && d.files) || [];
-    var exists = false;
-    files.forEach(function(f) { if (!f.is_dir && f.name === 'bg.bmp') exists = true; });
+    var exists = false, bgV = '';
+    files.forEach(function(f) { if (!f.is_dir && f.name === 'bg.bmp') { exists = true; bgV = (f.mtime || 0) + '-' + (f.size || 0); } });
     if (exists) {
         st.textContent = '已启用 · SD卡 ' + BG_PATH;
         img.onerror = function() { img.style.display = 'none'; if (empty) { empty.textContent = '背景预览加载失败'; empty.style.display = ''; } };
         img.style.display = 'block';
-        img.src = '/api/files/download?path=' + encodeURIComponent(BG_PATH) + '&_t=' + Date.now();
+        img.src = '/api/files/download?path=' + encodeURIComponent(BG_PATH) + '&v=' + encodeURIComponent(bgV);
         if (empty) empty.style.display = 'none';
     } else {
         st.textContent = r.error ? ('读取失败: ' + r.error) : '未设置（默认背景）';
@@ -4594,7 +4594,7 @@ async function refreshSaver() {
     var html = '';
     files.forEach(function(f) {
         html += '<div class="saver-item">'
-            + '<img class="saver-thumb" loading="lazy" alt="" src="/api/files/download?path=' + encodeURIComponent(SAVER_DIR + '/' + f.name) + '&_t=' + (f.mtime || 0) + '">'
+            + '<img class="saver-thumb" loading="lazy" alt="" src="/api/files/download?path=' + encodeURIComponent(SAVER_DIR + '/' + f.name) + '&v=' + encodeURIComponent((f.mtime || 0) + '-' + (f.size || 0)) + '">'
             + '<div class="saver-meta">'
             + '<span class="saver-name" title="' + escapeHtml(f.name) + '">' + escapeHtml(f.name) + '</span>'
             + '<button class="btn btn-danger btn-sm" onclick="removeSaverPhoto(\'' + f.name + '\')">删除</button>'
