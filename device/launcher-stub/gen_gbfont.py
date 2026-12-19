@@ -20,7 +20,12 @@ def gen(cps, font, px, thr):
     for cp in cps:
         im = Image.new("L", (px, px), 0)
         try:
-            ImageDraw.Draw(im).text((px // 2, px // 2), chr(cp), font=f, fill=255, anchor="mm")
+            if cp < 0x80:
+                # ASCII: 左中锚点排版(墨宽即实际宽, launcher 按 ink 宽度推进光标),
+                # 与中文同字号渲染, 保证中西文视觉大小一致
+                ImageDraw.Draw(im).text((1, px // 2), chr(cp), font=f, fill=255, anchor="lm")
+            else:
+                ImageDraw.Draw(im).text((px // 2, px // 2), chr(cp), font=f, fill=255, anchor="mm")
         except Exception:
             pass
         pxc = im.load()
@@ -49,6 +54,8 @@ def main():
     d = open(SRC, "rb").read()
     count, idx, _ = struct.unpack_from("<III", d, 8)
     cps = [struct.unpack_from("<I", d, idx + i * 8)[0] for i in range(count)]
+    # 补齐 ASCII 0x20-0x7E 并整体保持升序(launcher 二分查找依赖有序索引)
+    cps = sorted(set(cps) | set(range(0x20, 0x7F)))
     os.makedirs(outdir, exist_ok=True)
     for px, thr in ((24, 110), (32, 110), (42, 128)):
         data = gen(cps, font, px, thr)

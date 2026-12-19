@@ -32,7 +32,7 @@ extern int applib_unregister_app(const char *appname);
 #define FB_PAN_DISPLAY_IOCTL 0x4606
 #define FB_LCD_ENABLE_IOCTL 0x4611 /* 厂商 swc_enable_lcd(1) 用的开屏 ioctl，参数 0=enable */
 #define SUBTITLE_MAX 240
-#define STUB_VERSION "1.1.6" /* 固定版本号：启动时写入 /var/upgrade/.launcher_version，面板据此校验部署 */
+#define STUB_VERSION "1.1.7" /* 固定版本号：启动时写入 /var/upgrade/.launcher_version，面板据此校验部署 */
 
 static int g_pan_warned = 0;
 
@@ -185,7 +185,7 @@ static void gb_ensure(int want_px)
 
 static const uint8_t *gb_lookup(uint32_t cp)
 {
-    if (!g_gb || !g_gb_px || cp < 0x80) return NULL;
+    if (!g_gb || !g_gb_px) return NULL; /* ASCII 字形也走字库(新版字库含 0x20-0x7E) */
     uint32_t lo = 0, hi = g_gb_count;
     int rb = (g_gb_px + 7) / 8;
     uint32_t glyph_bytes = (uint32_t)rb * (uint32_t)g_gb_px;
@@ -351,25 +351,42 @@ static int fb_subtitle(int x0, int y0, int max_w, int max_lines, uint16_t color,
 }
 
 /* ---- 字幕折行绘制: 单条字幕超宽按字自动换行 ---- */
+/* 计算字库字形实际墨宽(最右置亮列+1); 无字形或空白返回 0 */
+static int gb_ink_w(const uint8_t *b, int px)
+{
+    if (!b) return 0;
+    int rb = (px + 7) / 8;
+    int maxc = -1;
+    for (int y = 0; y < px; y++)
+        for (int c = maxc + 1; c < px; c++)
+            if (b[y * rb + (c >> 3)] & (0x80 >> (c & 7))) maxc = c;
+    return maxc + 1;
+}
+
+/* 字幕字符推进宽度: 中文=px; ASCII 优先字库字形(与中文同字号, 按墨宽比例排版),
+ * 字库无 ASCII 时回退 5x7 位图放大(6*s_ascii); 空格/空白按 px/4 */
 static int sub_char_w(uint32_t cp, int px, int s_ascii)
 {
-    return (cp < 0x80) ? 6 * s_ascii : px;
+    if (cp >= 0x80) return px;
+    if (cp == ' ') return px / 4 > 1 ? px / 4 : 1;
+    int iw = gb_ink_w(gb_lookup(cp), g_gb_px);
+    if (iw > 0) return iw + 1;
+    return 6 * s_ascii;
 }
 
 static void sub_draw_cp(int x, int y, uint16_t color, int px, int s_ascii, uint32_t cp)
 {
-    if (cp < 0x80) {
+    const uint8_t *g = gb_lookup(cp);
+    if (g) {
+        int gpx = g_gb_px ? g_gb_px : px;
+        fb_glyph_n(x, y, color, g, gpx);
+    } else if (cp < 0x80) {
         char tmp[2] = {(char)cp, 0};
         int asc_off = (px - 7 * s_ascii) / 2;
         fb_ascii(x, y + (asc_off > 0 ? asc_off : 0), s_ascii, color, tmp);
     } else {
-        const uint8_t *g = gb_lookup(cp);
-        int gpx = g_gb_px ? g_gb_px : px;
-        if (g) fb_glyph_n(x, y, color, g, gpx);
-        else {
-            char tmp[2] = {'?', 0};
-            fb_ascii(x, y + (px - 7 * s_ascii) / 2, s_ascii, color, tmp);
-        }
+        char tmp[2] = {'?', 0};
+        fb_ascii(x, y + (px - 7 * s_ascii) / 2, s_ascii, color, tmp);
     }
 }
 

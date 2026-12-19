@@ -782,3 +782,12 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - 根因：打字机 250ms/字 常落后于语音，下一句 `sentence_start` 到达时上一句只推了前缀，launcher 多行历史里上一句永远残缺。
 - 改动（`device/assistant/src/main.c`）：取消逐字节奏，`sentence_start` 整句立即推送（`g_type_done=1`，typing_tick/finish_typing 自然空转）。
 - 构建/部署：4.2.10（md5 `b1304979…`）→ 拷回 `device/assistant/prebuilt/sair` + 同步 OECT 面板 `/opt/zhiban-panel/device/assistant/prebuilt/sair` → `POST /api/assistant/upgrade` 热更新（pid 302 不变，唤醒检测已启动）。注意：OECT 面板用的是其目录内 prebuilt 副本，仅更新本地仓库再调 upgrade 会推旧版。
+
+## 45. 字幕中西文同字号渲染（launcher 1.1.7 + 新字库，2026-12-19）
+
+- 反馈：语音字幕里中文和英文文字大小不一致。根因：字库只有中文，英文走 5x7 位图放大（30x42、笔画风格、大小写形态都与 32px 中文点阵不匹配）。
+- 改动：
+  - `gen_gbfont.py`：字符集补齐 ASCII 0x20-0x7E，**整体升序**（launcher 二分查找依赖有序索引；曾因尾部追加导致查找全失灵）；ASCII 用左中锚点渲染（墨宽即实际宽，与中文同字号）。
+  - `launcher_stub.c`：`gb_lookup` 允许 ASCII；新增 `gb_ink_w()`（按字形实际墨宽+1 推进光标，空格 px/4）；`sub_char_w`/`sub_draw_cp` 优先字库字形，无字形才回退 5x7。`STUB_VERSION 1.1.7`（md5 `16f7073d…`）。
+  - 新字库 gb2312_32.bin（1025464B，7540 字形）替换设备 SD `/mnt/card/fonts/` 与 `/var/upgrade/` 副本（**主题字幕字号是 32 不是 42**；42px 也已换新）。/var/upgrade 仅 10MB，换字库前先删旧副本腾空间。
+- 实测：mq 注入 "ABC Mixed 123 中英混排 test"，抓 fb0 确认英文为同字号 STHeiti 点阵、小写正确、按墨宽比例排版。
