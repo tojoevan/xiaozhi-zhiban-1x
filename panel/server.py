@@ -940,21 +940,50 @@ def _api_assistant_activate(handler, xwebd, body, query):
     return {"error": r.get("msg", r.get("error", "激活失败"))}, 500
 
 
+RADIO_PROXY_BASE = os.environ.get("RADIO_PROXY_BASE", "http://192.168.1.7:18080").rstrip("/")
+
+
+def _radio_proxy_post(path, payload, timeout=20):
+    """调用 OECT 流代理；不可达返回 None（调用方回退直连上游）。"""
+    try:
+        data = json.dumps(payload).encode("utf-8")
+        req = Request(RADIO_PROXY_BASE + path, data=data,
+                      headers={"Content-Type": "application/json"}, method="POST")
+        with urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8", "ignore"))
+    except Exception as e:
+        logger.warning("电台代理 %s 调用失败: %s", path, e)
+        return None
+
+
 @_api_route("POST", "/api/assistant/media/play")
 @_requires_xwebd
 def _api_assistant_media_play(handler, xwebd, body, query):
     url = body.get("url", "") if isinstance(body, dict) else ""
     if not url:
         return {"ok": False, "error": "缺少 url"}, 400
-    logger.info("电台播放: url=%s", url)
-    return xwebd.play_media(url)
+    play_url = url
+    if url.startswith(("http://", "https://")) and RADIO_PROXY_BASE:
+        p = _radio_proxy_post("/play", {"url": url}, timeout=20)
+        if p and p.get("ok") and p.get("playlist"):
+            play_url = p["playlist"]
+            logger.info("电台播放(经代理): upstream=%s playlist=%s startup=%sms",
+                        url, play_url, p.get("startup_ms"))
+        else:
+            logger.warning("电台代理不可用，回退直连上游: %s (%s)", url, (p or {}).get("error", "no response"))
+    else:
+        logger.info("电台播放: url=%s", url)
+    return xwebd.play_media(play_url)
 
 
 @_api_route("POST", "/api/assistant/media/stop")
 @_requires_xwebd
 def _api_assistant_media_stop(handler, xwebd, body, query):
     logger.info("电台停止")
-    return xwebd.stop_media()
+    r = xwebd.stop_media()
+    if RADIO_PROXY_BASE:
+        _radio_proxy_post("/stop", {}, timeout=5)
+    return r
 
 
 @_api_route("POST", "/api/wakeup")

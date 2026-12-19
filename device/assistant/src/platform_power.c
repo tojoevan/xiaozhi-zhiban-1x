@@ -232,7 +232,15 @@ int platform_media_play_url(const char *url)
     if (g_stream_mp)
         platform_media_stop_stream();
 
-    void *mp = s_f_open();
+    /* 切台时旧 music_player 退出是异步的，立即 mp_open 偶发失败(-5)；
+     * 短间隔重试等待服务回收，避免快速切台直接播放失败 */
+    void *mp = NULL;
+    for (int i = 0; i < 8 && !mp; i++)
+    {
+        mp = s_f_open();
+        if (!mp)
+            usleep(150 * 1000);
+    }
     if (!mp)
     {
         PLOG_W("PW", "mp_open 失败(流): %s", url);

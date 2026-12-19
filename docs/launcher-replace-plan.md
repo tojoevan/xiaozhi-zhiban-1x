@@ -669,3 +669,14 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 
 - 电台（`app.js v106`，共 39 台）：云南音乐广播（master HLS + ID3/ADTS AAC `.aac` 分片）经设备实测正常解码后重新加入。同时复核 music_player 支持的源类型：http/https m3u8（含 master）、直连 MP3（ICY/SHOUTcast）；不支持协议相对 `//host` 与停流自愈。
 
+---
+
+## 41. 电台流代理（OECT 192.168.1.7:18080，2026-12-19）
+
+- **部署**：OECT（Armbian aarch64，root@192.168.1.7 免密）跑 `tools/radio_proxy.py`（仅 Python3 标准库），systemd 服务 `radio-proxy.service`，文件 `/opt/radio-proxy/radio_proxy.py`，监听 `0.0.0.0:18080`，`Restart=always`。
+- **接口**：`POST /play {url}`（单会话，起播前预缓冲，8s 超时）→ `{ok, playlist:"http://192.168.1.7:18080/live.m3u8", startup_ms}`；`POST /stop`；`GET /status`；`GET /live.m3u8`（由本地缓存分片生成，窗口 3 片，绝对地址）；`GET /seg/<seq>`。
+- **内部**：master m3u8 自动取第一路；所有分片 URL `urljoin` 转绝对（含 `//host` 协议相对）；首轮只下最近 2 片其余标 -1 跳过；上游失败每 0.5s 重试；缓存保留最近 30 片；分片原样透传（TS/ID3+AAC）。
+- **面板接入**（`panel/server.py`，env `RADIO_PROXY_BASE` 默认 `http://192.168.1.7:18080`）：`/api/assistant/media/play` 先调代理 `/play` 拿 `playlist`，再让设备播该本地地址；代理不可达自动回退直连上游。`/api/assistant/media/stop` 设备停 + 代理 `/stop`。前端无需改动。
+- **sair 修复（4.2.8）**：`platform_media_play_url` 切台时旧 music_player 异步退出，立即 `mp_open` 偶发 `-5`；改为最多 8 次 ×150ms 重试 `s_open`。远程构建 + 热更新已验证。
+- **实测**：面板点播经代理 → 设备 `play_url live://http://192.168.1.7:18080/live.m3u8` → music_player 正常解码（3s ~25 ticks）；2s 内快速切台成功；**qtfm 协议相对源（`https://ls-hw.qtfm.cn/live/1682.m3u8` 烟台新闻）经代理成功播放（原直连不可播）**。
+
