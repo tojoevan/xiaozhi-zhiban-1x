@@ -75,3 +75,11 @@
   - 马鞍山生活故事广播 `https://rscdn.ajmide.com/r_139/nglive_139.m3u8`：TS ~36KB/5s，均速 66kbps。
   - 贵州故事广播 `http://satellitepull.cnr.cn/live/wx32gzgsgb/playlist.m3u8`：master→IP 变体（带 wsSession 参数），TS ~80KB，均速 272kbps；依赖跳转与 token，较脆弱。
 - 仍不可用：南宁故事广播 `hls.nntv.cn`（分片超时）；qtfm 系（苏州儿童/大连少儿/河南少儿/黑龙江少儿/阿基米德故事会）分片为协议相对地址 `//ls-hw-ot.qtfm.cn`；湛江/汉川少儿、优优宝贝（zeno.fm）为 mp3 直连非 HLS；青岛故事广播清单可拉不解码。
+
+## 2026-12-19 13:19 补充加入列表（app.js v96）
+
+- 优选 TS 封装（设备已验证可播的封装）的 3 台加入 `RADIO_STATIONS`：
+  - `masstory` 马鞍山生活故事广播 `http://rscdn.ajmide.com/r_139/nglive_139.m3u8`（阿基米德，同蛤蜊 CDN）
+  - `hebjj` 河北故事广播 `https://radio.pull.hebtv.com/live/hebjj.m3u8`（TS 3s 分片，绝对地址）
+  - `gzstory` 贵州故事广播 `http://satellitepull.cnr.cn/live/wx32gzgsgb/playlist.m3u8`（TS，master→IP 变体带 wsSession，较脆弱）
+- 暂未加入：喜马拉雅 xmcdn 的 广州青少年备用 / 江西故事广播（ADTS AAC 分片，设备解码兼容性未知）。

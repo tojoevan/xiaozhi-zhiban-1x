@@ -29,7 +29,10 @@ var RADIO_STATIONS = [
     { id: 'geli', name: '蛤蜊讲故事', region: '儿童故事', rate: '上海广播 · HLS', url: 'http://rscdn.ajmide.com/r_2951/nglive_2951.m3u8' },
     { id: 'cctv14', name: 'CCTV-14 少儿频道伴音', region: '少儿', rate: '央视 · HLS', url: 'http://piccpndali.v.myalicdn.com/audio/cctv14_2.m3u8' },
     { id: 'jsstory', name: '江苏故事广播', region: '故事', rate: '江苏广播 · HLS', url: 'http://lzlive.vojs.cn/rWjyus9/92/live.m3u8?' },
-    { id: 'gzteen', name: '广州青少年广播', region: '少儿', rate: '广州广播 · HLS', url: 'http://rscdn.ajmide.com/r_1090/nglive_1090.m3u8' }
+    { id: 'gzteen', name: '广州青少年广播', region: '少儿', rate: '广州广播 · HLS', url: 'http://rscdn.ajmide.com/r_1090/nglive_1090.m3u8' },
+    { id: 'masstory', name: '马鞍山生活故事广播', region: '故事', rate: '阿基米德 · HLS', url: 'http://rscdn.ajmide.com/r_139/nglive_139.m3u8' },
+    { id: 'hebjj', name: '河北故事广播', region: '故事', rate: '河北广播 · HLS', url: 'https://radio.pull.hebtv.com/live/hebjj.m3u8' },
+    { id: 'gzstory', name: '贵州故事广播', region: '故事', rate: '央广 · HLS', url: 'http://satellitepull.cnr.cn/live/wx32gzgsgb/playlist.m3u8' }
 ];
 
 /* 设备助手固件内置 MCP 工具（与 sair mcp_handler.c 同步维护，只读参考） */
