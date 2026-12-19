@@ -960,15 +960,16 @@ def _radio_proxy_post(path, payload, timeout=20):
 @_requires_xwebd
 def _api_assistant_media_play(handler, xwebd, body, query):
     url = body.get("url", "") if isinstance(body, dict) else ""
+    name = body.get("name", "") if isinstance(body, dict) else ""
     if not url:
         return {"ok": False, "error": "缺少 url"}, 400
     play_url = url
     if url.startswith(("http://", "https://")) and RADIO_PROXY_BASE:
-        p = _radio_proxy_post("/play", {"url": url}, timeout=20)
+        p = _radio_proxy_post("/play", {"url": url, "name": name}, timeout=20)
         if p and p.get("ok") and p.get("playlist"):
             play_url = p["playlist"]
-            logger.info("电台播放(经代理): upstream=%s playlist=%s startup=%sms",
-                        url, play_url, p.get("startup_ms"))
+            logger.info("电台播放(经代理): %s upstream=%s playlist=%s startup=%sms",
+                        name or "-", url, play_url, p.get("startup_ms"))
         else:
             logger.warning("电台代理不可用，回退直连上游: %s (%s)", url, (p or {}).get("error", "no response"))
     else:

@@ -2862,7 +2862,7 @@ async function doRadioPlay(id) {
     var r = await api('/api/assistant/media/play', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: st.url })
+        body: JSON.stringify({ url: st.url, name: st.name })
     });
     S.radio.busy = false;
     if (r && r.ok) {
