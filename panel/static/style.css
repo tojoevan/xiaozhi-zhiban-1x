@@ -1785,6 +1785,19 @@ body {
 .bg-preview-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .bg-preview { width: 100%; max-width: 480px; aspect-ratio: 5 / 3; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border-color); background: #0a0a0a; }
 
+/* ---- 背景裁剪弹窗 (2026-12-19) ---- */
+.crop-modal { max-width: 640px; }
+.crop-stage { position: relative; width: 100%; aspect-ratio: 5 / 3; background: #000; border: 1px solid var(--border-color); border-radius: var(--radius-sm); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.crop-stage canvas { width: 100%; height: 100%; display: block; }
+.crop-controls { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.crop-controls input[type=range] { flex: 1; accent-color: var(--accent); }
+.crop-zoom-label { font-size: 12px; color: var(--text-muted); }
+.crop-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+@media (max-width: 520px) {
+  .crop-modal .modal-body { padding: 14px 16px 18px; }
+  .crop-modal .modal-header { padding: 14px 16px 12px; }
+}
+
 /* ---- 自定义控制台布局 (2026-12-16): 卡片垂直间隔 + 区域配色行 ---- */
 #tabCustom .panel-page-inner { display: flex; flex-direction: column; gap: 16px; }
 #tabCustom .panel-page-inner > .lab-hint { margin: 0 2px; }

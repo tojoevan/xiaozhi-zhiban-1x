@@ -4257,73 +4257,245 @@ async function refreshBackground() {
 
 function triggerBgUpload() { $('bgUploadFile').click(); }
 
-function imageFileToBmp(file) {
-    return new Promise(function(resolve, reject) {
-        var url = URL.createObjectURL(file);
-        var img = new Image();
-        img.onload = function() {
-            try {
-                var W = 800, H = 480;
-                var c = document.createElement('canvas');
-                c.width = W; c.height = H;
-                var ctx = c.getContext('2d');
-                /* cover 居中裁剪，避免拉伸变形 */
-                var s = Math.max(W / img.naturalWidth, H / img.naturalHeight);
-                var sw = W / s, sh = H / s;
-                ctx.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, 0, 0, W, H);
-                var data = ctx.getImageData(0, 0, W, H).data;
-                var rowSize = (W * 3 + 3) & ~3;
-                var fileSize = 54 + rowSize * H;
-                var buf = new ArrayBuffer(fileSize);
-                var dv = new DataView(buf), u8 = new Uint8Array(buf);
-                u8[0] = 0x42; u8[1] = 0x4D;
-                dv.setUint32(2, fileSize, true);
-                dv.setUint32(10, 54, true);
-                dv.setUint32(14, 40, true);
-                dv.setInt32(18, W, true);
-                dv.setInt32(22, H, true);
-                dv.setUint16(26, 1, true);
-                dv.setUint16(28, 24, true);
-                dv.setUint32(30, 0, true);
-                dv.setUint32(34, rowSize * H, true);
-                dv.setUint32(38, 2835, true);
-                dv.setUint32(42, 2835, true);
-                var off = 54;
-                for (var y = H - 1; y >= 0; y--) {
-                    var p = 54 + off;
-                    for (var x = 0; x < W; x++) {
-                        var si = (y * W + x) * 4;
-                        u8[p++] = data[si + 2];
-                        u8[p++] = data[si + 1];
-                        u8[p++] = data[si];
-                    }
-                    off += rowSize;
-                }
-                resolve(new Blob([buf], { type: 'image/bmp' }));
-            } catch (e) {
-                reject(e);
-            } finally {
-                URL.revokeObjectURL(url);
-            }
-        };
-        img.onerror = function() { URL.revokeObjectURL(url); reject(new Error('无法读取图片')); };
-        img.src = url;
-    });
-}
-
-async function doBgUpload() {
+function onBgFilePicked() {
     var input = $('bgUploadFile');
     if (!input || !input.files.length) return;
     var file = input.files[0];
-    toast('正在处理并上传背景...', 'info');
+    input.value = '';
+    openBgCrop(file);
+}
+
+/* ---- 背景裁剪器：拖动平移 + 双指捏合/滑块缩放，固定 5:3，导出 800×480 BMP ---- */
+var BG_CROP = null;
+
+function canvasToBmp(c) {
+    var W = c.width, H = c.height;
+    var data = c.getContext('2d').getImageData(0, 0, W, H).data;
+    var rowSize = (W * 3 + 3) & ~3;
+    var fileSize = 54 + rowSize * H;
+    var buf = new ArrayBuffer(fileSize);
+    var dv = new DataView(buf), u8 = new Uint8Array(buf);
+    u8[0] = 0x42; u8[1] = 0x4D;
+    dv.setUint32(2, fileSize, true);
+    dv.setUint32(10, 54, true);
+    dv.setUint32(14, 40, true);
+    dv.setInt32(18, W, true);
+    dv.setInt32(22, H, true);
+    dv.setUint16(26, 1, true);
+    dv.setUint16(28, 24, true);
+    dv.setUint32(30, 0, true);
+    dv.setUint32(34, rowSize * H, true);
+    dv.setUint32(38, 2835, true);
+    dv.setUint32(42, 2835, true);
+    var off = 54;
+    for (var y = H - 1; y >= 0; y--) {
+        var q = 54 + off;
+        for (var x = 0; x < W; x++) {
+            var si = (y * W + x) * 4;
+            u8[q++] = data[si + 2];
+            u8[q++] = data[si + 1];
+            u8[q++] = data[si];
+        }
+        off += rowSize;
+    }
+    return new Blob([buf], { type: 'image/bmp' });
+}
+
+function openBgCrop(file) {
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function() {
+        var modal = $('bgCropModal'), st = $('cropStage');
+        if (!modal || !st) return;
+        modal.style.display = 'flex';
+        _bindCropGestures();
+        requestAnimationFrame(function() {
+            var vw = st.clientWidth, vh = st.clientHeight;
+            var min = Math.max(vw / img.naturalWidth, vh / img.naturalHeight);
+            BG_CROP = {
+                img: img, url: url,
+                iw: img.naturalWidth, ih: img.naturalHeight,
+                minScale: min, maxScale: min * 8, scale: min,
+                offX: (vw - img.naturalWidth * min) / 2,
+                offY: (vh - img.naturalHeight * min) / 2,
+                pointers: {}, gesture: null
+            };
+            $('cropZoom').value = '1';
+            _cropClamp();
+            _cropRender();
+        });
+    };
+    img.onerror = function() { URL.revokeObjectURL(url); toast('无法读取图片（格式不支持？）', 'error'); };
+    img.src = url;
+}
+
+function closeBgCrop() {
+    var modal = $('bgCropModal');
+    if (modal) modal.style.display = 'none';
+    if (BG_CROP && BG_CROP.url) URL.revokeObjectURL(BG_CROP.url);
+    BG_CROP = null;
+}
+
+function resetBgCrop() {
+    var s = BG_CROP, st = $('cropStage');
+    if (!s || !st) return;
+    var vw = st.clientWidth, vh = st.clientHeight;
+    s.scale = s.minScale;
+    s.offX = (vw - s.iw * s.minScale) / 2;
+    s.offY = (vh - s.ih * s.minScale) / 2;
+    $('cropZoom').value = '1';
+    _cropClamp();
+    _cropRender();
+}
+
+function _cropClamp() {
+    var s = BG_CROP, st = $('cropStage');
+    if (!s || !st) return;
+    var vw = st.clientWidth, vh = st.clientHeight;
+    var dw = s.iw * s.scale, dh = s.ih * s.scale;
+    /* 图片始终覆盖视口：dw>=vw 时 offX∈[vw-dw, 0]，反之居中 */
+    if (dw >= vw) {
+        if (s.offX < vw - dw) s.offX = vw - dw;
+        if (s.offX > 0) s.offX = 0;
+    } else {
+        s.offX = (vw - dw) / 2;
+    }
+    if (dh >= vh) {
+        if (s.offY < vh - dh) s.offY = vh - dh;
+        if (s.offY > 0) s.offY = 0;
+    } else {
+        s.offY = (vh - dh) / 2;
+    }
+}
+
+function _cropRender() {
+    var s = BG_CROP, st = $('cropStage'), cv = $('cropCanvas');
+    if (!s || !st || !cv) return;
+    var vw = st.clientWidth, vh = st.clientHeight;
+    if (!vw || !vh) return;
+    var dpr = window.devicePixelRatio || 1;
+    var cw = Math.round(vw * dpr), ch = Math.round(vh * dpr);
+    if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+    var ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, vw, vh);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(s.img, s.offX, s.offY, s.iw * s.scale, s.ih * s.scale);
+}
+
+function _cropSetScale(newScale, ax, ay) {
+    var s = BG_CROP, st = $('cropStage');
+    if (!s || !st) return;
+    newScale = Math.min(s.maxScale, Math.max(s.minScale, newScale));
+    if (ax == null) { ax = st.clientWidth / 2; ay = st.clientHeight / 2; }
+    var k = newScale / s.scale;
+    s.offX = ax - (ax - s.offX) * k;
+    s.offY = ay - (ay - s.offY) * k;
+    s.scale = newScale;
+    $('cropZoom').value = String(newScale / s.minScale);
+    _cropClamp();
+    _cropRender();
+}
+
+function onCropZoom(v) {
+    if (!BG_CROP) return;
+    _cropSetScale(BG_CROP.minScale * parseFloat(v));
+}
+
+function _bindCropGestures() {
+    var st = $('cropStage');
+    if (!st || st._cropBound) return;
+    st._cropBound = true;
+    function pos(e) {
+        var r = st.getBoundingClientRect();
+        return { x: e.clientX - r.left, y: e.clientY - r.top };
+    }
+    function startGesture() {
+        var s = BG_CROP;
+        if (!s) return;
+        var ids = Object.keys(s.pointers);
+        if (ids.length === 1) {
+            var p = s.pointers[ids[0]];
+            s.gesture = { type: 'pan', x: p.x, y: p.y };
+        } else if (ids.length >= 2) {
+            var a = s.pointers[ids[0]], b = s.pointers[ids[1]];
+            s.gesture = { type: 'pinch', dist: Math.hypot(b.x - a.x, b.y - a.y) || 1,
+                midX: (a.x + b.x) / 2, midY: (a.y + b.y) / 2, scale: s.scale };
+        } else {
+            s.gesture = null;
+        }
+    }
+    function moveGesture() {
+        var s = BG_CROP, g = s && s.gesture;
+        if (!s || !g) return;
+        var ids = Object.keys(s.pointers);
+        if (g.type === 'pan' && ids.length === 1) {
+            var p = s.pointers[ids[0]];
+            s.offX += p.x - g.x;
+            s.offY += p.y - g.y;
+            g.x = p.x; g.y = p.y;
+            _cropClamp(); _cropRender();
+        } else if (g.type === 'pinch' && ids.length >= 2) {
+            var a = s.pointers[ids[0]], b = s.pointers[ids[1]];
+            var d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+            var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+            s.offX += mx - g.midX;
+            s.offY += my - g.midY;
+            g.midX = mx; g.midY = my;
+            var ns = Math.min(s.maxScale, Math.max(s.minScale, g.scale * d / g.dist));
+            var k = ns / s.scale;
+            s.offX = mx - (mx - s.offX) * k;
+            s.offY = my - (my - s.offY) * k;
+            s.scale = ns;
+            $('cropZoom').value = String(ns / s.minScale);
+            _cropClamp(); _cropRender();
+        }
+    }
+    st.addEventListener('pointerdown', function(e) {
+        if (!BG_CROP) return;
+        e.preventDefault();
+        try { st.setPointerCapture(e.pointerId); } catch (err) {}
+        var p = pos(e);
+        BG_CROP.pointers[e.pointerId] = { x: p.x, y: p.y };
+        startGesture();
+    });
+    st.addEventListener('pointermove', function(e) {
+        if (!BG_CROP || !BG_CROP.pointers[e.pointerId]) return;
+        e.preventDefault();
+        BG_CROP.pointers[e.pointerId] = pos(e);
+        moveGesture();
+    });
+    function end(e) {
+        if (!BG_CROP || !BG_CROP.pointers[e.pointerId]) return;
+        delete BG_CROP.pointers[e.pointerId];
+        startGesture();
+    }
+    st.addEventListener('pointerup', end);
+    st.addEventListener('pointercancel', end);
+}
+
+async function confirmBgCrop() {
+    var s = BG_CROP, st = $('cropStage'), btn = $('cropConfirmBtn');
+    if (!s || !st) return;
+    if (btn) btn.disabled = true;
     try {
-        var bmp = await imageFileToBmp(file);
+        var vw = st.clientWidth, vh = st.clientHeight;
+        var sx = -s.offX / s.scale, sy = -s.offY / s.scale;
+        var sw = vw / s.scale, sh = vh / s.scale;
+        var c = document.createElement('canvas');
+        c.width = 800; c.height = 480;
+        var ctx = c.getContext('2d');
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(s.img, sx, sy, sw, sh, 0, 0, 800, 480);
+        var bmp = canvasToBmp(c);
         var fd = new FormData();
         fd.append('file', bmp, 'bg.bmp');
         var res = await fetch('/api/files/upload?path=' + encodeURIComponent(BG_DIR), { method: 'POST', body: fd });
         var data = await res.json();
         if (data.ok) {
             toast('背景已上传，屏幕将在 1 秒内切换', 'success');
+            closeBgCrop();
             refreshBackground();
         } else {
             toast('上传失败: ' + (data.error || '未知错误'), 'error');
@@ -4331,7 +4503,7 @@ async function doBgUpload() {
     } catch (e) {
         toast('处理图片失败: ' + (e.message || e), 'error');
     }
-    input.value = '';
+    if (btn) btn.disabled = false;
 }
 
 async function removeBackground() {
