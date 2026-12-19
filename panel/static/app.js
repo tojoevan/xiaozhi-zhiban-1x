@@ -359,6 +359,12 @@ function switchTab(name) {
     syncLogStreams(); /* 日志卡只在 classic 页签, 离开就断流, 回来再连 */
 }
 
+/* 连接建立后补刷当前页签数据（直接带 hash 打开 #custom/#device 时，切页发生在连接之前） */
+function refreshTabData() {
+    if (S.tab === 'device') { refreshSdcard(); refreshMemProbe(); refreshLauncherDeploy(); }
+    if (S.tab === 'custom') { refreshBackground(); refreshTheme(); refreshStandby(); }
+}
+
 /* 共享卡归位: 必须**倒序**处理。
  * 正序时, 同父相邻卡的前一张会以"还在别处的后一张"当锚点(锚点校验失败→退化成 append),
  * 导致归位后顺序错乱(2026-12-13 由 test_device_tab 抓到: processCard/fileCard 同属第三排)。
@@ -563,6 +569,7 @@ async function restoreConnection() {
             updateConnStatus('xwebdConnStatus', true);
             startPolling();
             refreshAll();
+            refreshTabData();
             var ar = await api('/api/assistant/status');
             var ad = ar.data || ar;
             S.wl.sair = !ar.error && !!ad.running;
@@ -1260,6 +1267,7 @@ async function connectDevice() {
         toast('连接设备成功', 'success');
         startPolling();
         refreshAll();
+        refreshTabData();
         updateConnStatus('xwebdConnStatus', true);
 
         var ar = await api('/api/assistant/status');
@@ -3218,7 +3226,8 @@ function wirelessWaitForReconnect() {
                 updateConnStatus('assistantConnStatus', false);
                 hideWirelessOverlays();
                 toast('设备已重新连接', 'success');
-                setTimeout(function() { refreshAll(); }, 5000);
+                setTimeout(function() { refreshAll(); refreshTabData(); }, 5000);
+                refreshTabData();
             },
             onTimeout: function() {
                 hideWirelessOverlays();

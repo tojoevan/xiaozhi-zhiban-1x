@@ -627,3 +627,5 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 
 - `switchTab()` 把当前页签写入地址栏 hash（`#connect/#kernel/#assistant/#device/#custom/#classic`，用 `history.replaceState` 不产生历史记录）；`DOMContentLoaded` 初始化改为按 `location.hash` 打开对应页签（缺省仍 `connect`），刷新不再跳回首页，也可收藏/分享具体页签。
 - 静态版本 `app.js v97`。
+
+- 修复（app.js v98）：新增 `refreshTabData()`，在连接建立（自动恢复连接 / 手动连接 / 断线重连）后补刷当前页签数据；解决直接打开或刷新 `#custom` 时页面在连接就绪前就执行 `refreshBackground()` 导致显示「未连接」、背景图/主题/待机不回显的问题。
