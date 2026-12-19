@@ -729,3 +729,11 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - 之前 minScale=cover（必须铺满 5:3），竖版照片无法缩小，左右被裁掉。
 - 现改动（`app.js?v=124`）：`minScale=contain`（完整显示），初始/重置仍为 `cover`（铺满）；滑块以 cover=1 计，可下拉到 contain/cover（竖版约 0.3）以缩小；`_cropClamp` 在图片小于画面时居中；导出 `confirmBgCrop` 先填黑底，只绘制可视区与图片交集（其余保持黑边）。提示文案同步。
 - 实测（Playwright 300×600 竖图）：打开 scale=1.96(cover)，滑块拉到 min 后 scale=0.587 居中 offX=206；导出 BMP 左/右边缘 RGB(0,0,0)、中心 RGB(220,60,60)。测试照片已删。OECT 已部署重启。
+
+## 39. 内存紧张真因：xwebd 插件转发泄漏 socket fd（已修，xwebd 1.6.5，2026-12-19）
+
+- 结论：**不是电台播放泄漏**。连续播放 4 分钟 SUnreclaim 仅 7372→7548K 后回落；15 轮点播/停止后 slab 仅 +8K，sair 无增长。
+- 真因：`device/xwebd/src/plugin_gateway.c` 的 `xwplug_forward()` 发送完响应后 `return 1`，而主循环约定 `ret==1` 表示「已处理，不再 close」→ `client_fd` 永远不关，每个走插件转发的请求泄漏一个 CLOSE_WAIT socket（实测 `/api/files` 列表 +1 fd、`/api/backlight` +1 fd；核心路由如 `/api/files/download`、`/api/assistant/status` 不泄漏）。面板开页签轮询（背光 30s、文件列表）+ 每次开屏保页拿列表，一天累积到 164~188 个 CLOSE_WAIT（远端 192.168.1.7），每个 socket 占 socket 缓冲/slab → SUnreclaim 涨 3MB、maxblk 碎到 16K、MemFree 只剩 1~2MB → sair 申请内存失败退出（`sair not running`）。
+- 修复：`xwplug_forward` 拆成 inner + 包装，包装内 `close(client_fd)` 后返回 1（避免主循环二次 close）。版本 1.6.4→1.6.5，md5 `84cf154469718d2cc2d6063f2d9654d5`。构建：构建机 `/opt/zb-build/xwebd-src/xwebd`（`SDK_PATH=/opt/zb-build/sdk bash build.sh`）。
+- 部署：面板 `POST /api/xwebd/wireless-update`（上传 xwebd_new + 自更新冷启动 reboot，约 16s 恢复，sair pid 302；`/var/upgrade/xwebd` md5 一致）。
+- 验证：重启后 closewait=0、fds=5；20 次插件请求 + 两次浏览器面板会话（此前每次会话 +10 fd）后 closewait 仍 0、fd 不增长；SUnreclaim 5336→6672K（仅初始缓存/正常波动），电台点播/停止正常；重启后 MemFree 基线 4.9MB（此前 2.9MB）。
