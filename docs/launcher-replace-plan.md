@@ -699,3 +699,11 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - launcher 1.1.2：解析 `saver_order`（日志 `standby loaded ... saver_order=rand|seq`）；`saver_next_idx()` 顺序取 `(cur+1)%count`、随机在其余 `count-1` 张中取；`saver_start_idx()` 进入屏保时随机取首张；启动 `srand(time^pid<<8)`；每次切图日志 `saver next idx=i/n order=...`。循环展示（到末张回绕）不变。
 - 面板「屏保照片」页签设置栏新增「播放顺序」下拉（顺序/随机）与「保存设置」（同时写 `saver_sec` + `saver_order`）；「待机设置」保存时同时保留这两行；`app.js?v=120`。
 - 实测：设备端 3 张照片 rand 顺序日志 idx 0→1→0→2→1→0（无连续重复）；UI 随机/顺序切换保存并刷新回显正常；桌面/390 宽布局无溢出；临时测试照片已删。
+
+## 35. 面板部署到 OECT（192.168.1.7，2026-12-19）
+
+- 目的：面板常驻 OECT，日常管理不依赖 Mac 开机；有线/ADB 场景仍在 Mac 本地启动。
+- 代码同步：从提交归档 `git archive HEAD | ssh root@192.168.1.7 'tar -x -C /opt/zhiban-panel'`（只含已提交文件，约 7MB）。
+- 服务：`/etc/systemd/system/zhiban-panel.service`，`WorkingDirectory=/opt/zhiban-panel/panel`，`ExecStart=/usr/bin/python3 .../control_panel.py --host 0.0.0.0 --port 3000 --device-host 192.168.1.19 --no-browser`，`Restart=always`；`systemctl enable --now zhiban-panel`。
+- 访问：`http://192.168.1.7:3000`；启动日志确认 xwebd 192.168.1.19:8080 连接成功；`/api/xwebd/config` 返回正常。端口 3000（8080 被本机 docker 占用，不影响）。
+- 限制：OECT 无 adb（仅无线模式）；内核「部署 launcher」需 ssh 构建机 67.215.237.94，OECT 公钥未授权（Permission denied）；面板更新时重新 `git archive` 解包并 `systemctl restart zhiban-panel`。
