@@ -636,3 +636,10 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 
 - 控制面板「设备状态」卡（`#deviceSection`）标题栏右侧新增「刷新」按钮；连接页同名「设备状态」卡（`#connDeviceStatusCard`）在状态徽标右侧也加同款按钮，两处共用 `manualRefreshStatus(this)`：未连接时 toast 提示，连接后拉一次 `/api/status` 刷新本卡及连接页字段，按钮短暂禁用并显示「刷新中…」。
 - 静态版本 `app.js v99`。
+
+---
+
+## 38. 设备管理页卡片垂直间隔修复（2026-12-19）
+
+- 设备管理页（`#tabDevice`）此前卡片间无间距：`.panel-page-inner` 不是 flex 容器，且共享卡所在的 `.grid-2col` 自带 `margin-bottom:16px` 只作用于该 grid，后续 `launcherDeployCard` / `sdcardCard` / `memProbeCard` 直接紧贴。
+- 修复：仿照自定义控制台，给 `#tabDevice .panel-page-inner` 设 `display:flex; flex-direction:column; gap:16px`，并清除直接子元素自带的下边距（`> .lab-hint { margin:0 2px }`、`> .grid-2col { margin-bottom:0 }`），卡片间隔统一 16px。`style.css v55`。

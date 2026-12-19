@@ -1766,6 +1766,11 @@ body {
 /* ---- 自定义控制台布局 (2026-12-16): 卡片垂直间隔 + 区域配色行 ---- */
 #tabCustom .panel-page-inner { display: flex; flex-direction: column; gap: 16px; }
 #tabCustom .panel-page-inner > .lab-hint { margin: 0 2px; }
+
+/* ---- 设备管理布局 (2026-12-19): 卡片之间统一 16px 垂直间隔 ---- */
+#tabDevice .panel-page-inner { display: flex; flex-direction: column; gap: 16px; }
+#tabDevice .panel-page-inner > .lab-hint { margin: 0 2px; }
+#tabDevice .panel-page-inner > .grid-2col { margin-bottom: 0; }
 .theme-zones { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .zone-row { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-secondary); }
 .zone-row .zone-name { width: 92px; font-weight: 600; font-size: 13px; }
