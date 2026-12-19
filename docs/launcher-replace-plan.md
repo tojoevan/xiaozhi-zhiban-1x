@@ -713,3 +713,13 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - 问题：打开「自定义控制台」会下载 bg.bmp（约 1.1MB），「屏保照片」每张 saver BMP 都整张下载做缩略图；此前每次打开都重新从设备读 SD 卡。
 - 方案（panel/server.py）：`/api/files/download` 对图片（.bmp/.jpg/.jpeg/.png）按 `路径+v` 缓存到 `panel/.cache/files/`（.bin + .json，原子写）；前端从目录列表取 `mtime-size` 作 `v`，未变直接回缓存，变了才回源并覆盖缓存；上传（/api/files/upload）与删除（DELETE /api/files/download）使对应路径缓存失效。带 v 的请求返回 `Cache-Control: private, max-age=86400`（浏览器自身也缓存）；theme/standby 等小文本不走缓存。
 - 实测（本机 + OECT）：首次 0.43s，带同 v 二次 0.004s（本机）/ 0.05s（OECT 局域网），字节一致；错误 v 会回源刷新；上传覆盖后缓存条目被清除。`app.js?v=123`，`.gitignore` 加 `panel/.cache/`。OECT 已部署并重启 `zhiban-panel`。
+
+## 37. 待查：电台点播后内核 slab 累积导致内存紧张（2026-12-19 记录，晚点验证）
+
+- 现象：2026-12-19 20:44:55 设备 sair 自行退出（`/api/assistant/status` running=false），OECT 面板电台点播返回 404 `sair not running`（面板代理本身成功）；重启设备后恢复（sair v4.2.8）。设备当时 MemFree ≈ 1–2MB、heap 7608K/7648K。
+- 证据（`.mem_probe.log` + 面板日志）：
+  - 12:18 点播前：Slab 8128K / SUnreclaim 5424K / maxblk 2048K / Cached 17236K / sair heap 7524K。
+  - 12:20 首次点播（今日共 192 次），12:21 即跳到 Slab 9132K / SUnreclaim 6344K / maxblk 512K；至 20:22 累积到 Slab 10940K / SUnreclaim 8352K / maxblk 16–64K / Cached 6372K。
+  - 重启后（20:52）立即回到 Slab 7688K / SUnreclaim 5224K / maxblk 4096K / Cached 15208K → 运行期累积、重启可清零；sair heap 三天仅 +~500K，非主因。
+- 初步判断：疑似 music_player 拉流路径（HLS 分段/连接缓冲）内核 slab 只增不减 + 内存碎片化，吃光余量后 sair 申请内存失败退出；Cached 下降是压力下页缓存回收，属正常反应。
+- 待验证（晚点做）：点播前/持续播放数分钟/停播后对比 `/proc/slabinfo` 与 `/proc/meminfo`，定位增长的具体 slab cache；确认后再决定修 music_player 路径或做缓解（低内存自动重启/定时重启）。
