@@ -643,3 +643,9 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 
 - 设备管理页（`#tabDevice`）此前卡片间无间距：`.panel-page-inner` 不是 flex 容器，且共享卡所在的 `.grid-2col` 自带 `margin-bottom:16px` 只作用于该 grid，后续 `launcherDeployCard` / `sdcardCard` / `memProbeCard` 直接紧贴。
 - 修复：仿照自定义控制台，给 `#tabDevice .panel-page-inner` 设 `display:flex; flex-direction:column; gap:16px`，并清除直接子元素自带的下边距（`> .lab-hint { margin:0 2px }`、`> .grid-2col { margin-bottom:0 }`），卡片间隔统一 16px。`style.css v55`。
+
+---
+
+## 39. 扩充电台列表（2026-12-19）
+
+- 本机 28s 稳定测试（TS 分片、绝对地址、0 失败）后 `RADIO_STATIONS` 新增 5 台（`app.js v100`，共 13 台）：江苏音乐广播 PlayFM 89.7（`jsmusic`）、江苏文艺广播（`jsart`）、1分钟推理（`tuili`）、947爱乐厅·中国现场（`classic947`）、中国之声（`zgzs`）。测试与备选详表见 `docs/online-radio.md`。

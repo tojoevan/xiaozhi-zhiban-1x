@@ -83,3 +83,14 @@
   - `hebjj` 河北故事广播 `https://radio.pull.hebtv.com/live/hebjj.m3u8`（TS 3s 分片，绝对地址）
   - `gzstory` 贵州故事广播 `http://satellitepull.cnr.cn/live/wx32gzgsgb/playlist.m3u8`（TS，master→IP 变体带 wsSession，较脆弱）
 - 暂未加入：喜马拉雅 xmcdn 的 广州青少年备用 / 江西故事广播（ADTS AAC 分片，设备解码兼容性未知）。
+
+## 2026-12-19 13:35 扩充电台（音乐/文艺/推理/古典/新闻，本机验证）
+
+本机 28s 连续稳定测试（每 1.5s 拉清单并下载新分片，全部 0 失败、全为 TS 绝对地址分片）后加入 `RADIO_STATIONS`（`app.js v100`，共 13 台）：
+- ✅ **江苏音乐广播 PlayFM 89.7** `http://lzlive.vojs.cn/jAmO6Ng/92/live.m3u8`：TS 66KB/7.5s（同金陵之声/江苏故事基座）。
+- ✅ **江苏文艺广播** `http://lzlive.vojs.cn/pL6NkZo/92/live.m3u8`：TS 67KB/7.5s。
+- ✅ **1分钟推理**（阿基米德）`https://rscdn.ajmide.com/r_3183/nglive_3183.m3u8`：TS 35KB/5s（同蛤蜊讲故事 CDN）。
+- ✅ **947爱乐厅·中国现场**（上海广播）`https://rscdn.ajmide.com/r_3829/nglive_3829.m3u8`：TS 35KB/5s。
+- ✅ **中国之声**（央广）`https://ngcdn002.cnr.cn/live/zgzs/index.m3u8`：TS 64KB/10s（直连 ngcdn，非 wssession 变体）。
+- 未加入（同批测通但优先级低/同质）：江苏新闻广播 `5Fo8mMX`、江苏经典流行音乐 `2wtSfrS`、江苏交通广播 `4TaHTeL`（均 lzlive TS 7.5s）；阿基米德 947爱乐厅·欧洲现场 `r_3830`（TS 35KB/5s）；中国交通广播 `gsgljtgb`、音乐之声 `yyzs`、经济之声 `jjzs`（ngcdn TS 64KB/10s）；CRI 中文环球 `sk.cri.cn/hyhq.m3u8`、南海之声 `nhzs.m3u8`、环球资讯 `905.m3u8`（TS 64KB/3s）。
+- 排除：BRTV rbc.cn 系（TS 但分片 1s、11–16KB，请求过密）；山东生活广播 iqilu master 后继分片 0KB；qtfm/ls-hw 系（协议相对地址不解析）。

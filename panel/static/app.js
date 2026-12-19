@@ -32,7 +32,12 @@ var RADIO_STATIONS = [
     { id: 'gzteen', name: '广州青少年广播', region: '少儿', rate: '广州广播 · HLS', url: 'http://rscdn.ajmide.com/r_1090/nglive_1090.m3u8' },
     { id: 'masstory', name: '马鞍山生活故事广播', region: '故事', rate: '阿基米德 · HLS', url: 'http://rscdn.ajmide.com/r_139/nglive_139.m3u8' },
     { id: 'hebjj', name: '河北故事广播', region: '故事', rate: '河北广播 · HLS', url: 'https://radio.pull.hebtv.com/live/hebjj.m3u8' },
-    { id: 'gzstory', name: '贵州故事广播', region: '故事', rate: '央广 · HLS', url: 'http://satellitepull.cnr.cn/live/wx32gzgsgb/playlist.m3u8' }
+    { id: 'gzstory', name: '贵州故事广播', region: '故事', rate: '央广 · HLS', url: 'http://satellitepull.cnr.cn/live/wx32gzgsgb/playlist.m3u8' },
+    { id: 'jsmusic', name: '江苏音乐广播 PlayFM 89.7', region: '音乐', rate: '江苏广播 · HLS', url: 'http://lzlive.vojs.cn/jAmO6Ng/92/live.m3u8' },
+    { id: 'jsart', name: '江苏文艺广播', region: '文艺', rate: '江苏广播 · HLS', url: 'http://lzlive.vojs.cn/pL6NkZo/92/live.m3u8' },
+    { id: 'tuili', name: '1分钟推理', region: '故事 · 推理', rate: '阿基米德 · HLS', url: 'https://rscdn.ajmide.com/r_3183/nglive_3183.m3u8' },
+    { id: 'classic947', name: '947爱乐厅 · 中国现场', region: '古典音乐', rate: '上海广播 · HLS', url: 'https://rscdn.ajmide.com/r_3829/nglive_3829.m3u8' },
+    { id: 'zgzs', name: '中国之声', region: '新闻', rate: '央广 · HLS', url: 'https://ngcdn002.cnr.cn/live/zgzs/index.m3u8' }
 ];
 
 /* 设备助手固件内置 MCP 工具（与 sair mcp_handler.c 同步维护，只读参考） */
