@@ -692,3 +692,10 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - **面板**：新增顶部页签「屏保照片」（`switchTab('saver')`，`app.js?v=118` / `style.css?v=60`）：多选上传 → 逐张裁剪弹窗（固定 5:3，标题 i/n）→ 上传为 `saver_YYYYMMDD_HHMMSS.bmp`；缩略图列表、单张删除、清空、轮播间隔编辑（写 `saver_sec`）。裁剪器改为支持 target（目录/文件名/标题/回调）与多图队列，取消裁剪即中止队列。
 - **部署**：面板 `POST /api/launcher/deploy` → v1.1.1（pid 3632、md5 5207e185d0f102ee2d9b9cb8d52abf28；1.1.0 先上线后发现空目录时屏保误显主背景 bg.bmp，1.1.1 修：`draw_saver()` 仅 `g_saver_count>0 && g_bg_map` 才画照片，否则黑底时钟）。
 - **实测**：Playwright 3 图多选逐张裁剪上传通过；设备日志 20:24:15 进入屏保加载 `_1` → 20:24:45 `_2` → 20:25:15 `_3`（间隔 30s）；采样 `/dev/fb0` 得 `db 3a`（RGB565 蓝底照片）确认屏上为照片；删除/清空后 `saver rescan count=0`；1.1.1 部署后等 60s 进屏保，日志无 saver 加载、fb 采样非零字节 19368（仅时钟文字）= 黑底时钟（不再显示主背景图）；测试照片已清空、`standby.txt` 已恢复原样（无 `saver_sec` 行，默认 30）。
+
+## 34. 屏保轮播顺序配置（2026-12-19，launcher 1.1.2）
+
+- `standby.txt` 新增可选 `saver_order seq|rand`（默认 seq=按文件名顺序循环；rand=随机且不与上一张重复），与 `saver_sec` 独立。
+- launcher 1.1.2：解析 `saver_order`（日志 `standby loaded ... saver_order=rand|seq`）；`saver_next_idx()` 顺序取 `(cur+1)%count`、随机在其余 `count-1` 张中取；`saver_start_idx()` 进入屏保时随机取首张；启动 `srand(time^pid<<8)`；每次切图日志 `saver next idx=i/n order=...`。循环展示（到末张回绕）不变。
+- 面板「屏保照片」页签设置栏新增「播放顺序」下拉（顺序/随机）与「保存设置」（同时写 `saver_sec` + `saver_order`）；「待机设置」保存时同时保留这两行；`app.js?v=120`。
+- 实测：设备端 3 张照片 rand 顺序日志 idx 0→1→0→2→1→0（无连续重复）；UI 随机/顺序切换保存并刷新回显正常；桌面/390 宽布局无溢出；临时测试照片已删。

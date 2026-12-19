@@ -32,7 +32,7 @@ extern int applib_unregister_app(const char *appname);
 #define FB_PAN_DISPLAY_IOCTL 0x4606
 #define FB_LCD_ENABLE_IOCTL 0x4611 /* 厂商 swc_enable_lcd(1) 用的开屏 ioctl，参数 0=enable */
 #define SUBTITLE_MAX 240
-#define STUB_VERSION "1.1.1" /* 固定版本号：启动时写入 /var/upgrade/.launcher_version，面板据此校验部署 */
+#define STUB_VERSION "1.1.2" /* 固定版本号：启动时写入 /var/upgrade/.launcher_version，面板据此校验部署 */
 
 static int g_pan_warned = 0;
 
@@ -557,6 +557,7 @@ static char g_saver_names[SAVER_MAX][64];
 static int g_saver_count = 0;
 static int g_saver_idx = 0;
 static int g_saver_sec = 30;
+static int g_saver_rand = 0; /* 0=顺序(按文件名) 1=随机 */
 static time_t g_saver_last = 0;
 static char g_saver_path[160];
 static size_t g_bg_map_size = 0;
@@ -612,6 +613,24 @@ static int saver_has_bmp_ext(const char *n)
     if (l < 5) return 0;
     const char *e = n + l - 4;
     return e[0] == '.' && (e[1] | 0x20) == 'b' && (e[2] | 0x20) == 'm' && (e[3] | 0x20) == 'p';
+}
+
+/* 下一张下标：顺序循环；随机时在其余 count-1 张中取，避免连续重复 */
+static int saver_next_idx(int cur)
+{
+    if (g_saver_rand && g_saver_count > 1) {
+        int r = (int)(rand() % (g_saver_count - 1));
+        if (r >= cur) r++;
+        return r;
+    }
+    return (cur + 1) % g_saver_count;
+}
+
+/* 进入屏保时的起始下标 */
+static int saver_start_idx(void)
+{
+    if (g_saver_rand && g_saver_count > 1) return (int)(rand() % g_saver_count);
+    return 0;
 }
 
 static void saver_rescan(void)
@@ -888,6 +907,7 @@ static void theme_reload_if_changed(void)
  * standby_min N: 无操作进入待机分钟数（默认 1）
  * screenoff_min N: 屏保后多久熄屏分钟数（默认 5，仅 mode=2 使用）
  * saver_sec N: 屏保照片轮播间隔秒数（默认 30，5-3600）
+ * saver_order seq|rand: 轮播顺序（默认 seq=按文件名顺序；rand=随机且不连续重复）
  * 屏保：有 /mnt/card/background/saver/*.bmp 时全屏轮播照片，否则黑底大时钟+日期；
  * 熄屏：黑屏 + 背光调 0；字幕/状态/音量 OSD 变化即视为操作并唤醒。 */
 #define STANDBY_PATH BG_DIR "/standby.txt"
@@ -1057,7 +1077,9 @@ static void standby_reload_if_changed(void)
     g_stby_min = 1;
     g_soff_min = 5;
     g_saver_sec = 30;
+    g_saver_rand = 0;
     int v;
+    char ord[16];
     char *line = buf;
     while (line && *line) {
         char *nl = strchr(line, '\n');
@@ -1066,9 +1088,10 @@ static void standby_reload_if_changed(void)
         else if (sscanf(line, "standby_min %d", &v) == 1 && v >= 1 && v <= 120) g_stby_min = v;
         else if (sscanf(line, "screenoff_min %d", &v) == 1 && v >= 1 && v <= 120) g_soff_min = v;
         else if (sscanf(line, "saver_sec %d", &v) == 1 && v >= 5 && v <= 3600) g_saver_sec = v;
+        else if (sscanf(line, "saver_order %15s", ord) == 1) g_saver_rand = (strcmp(ord, "rand") == 0);
         line = nl ? nl + 1 : NULL;
     }
-    logmsg("standby loaded mode=%d min=%d off=%d saver_sec=%d", g_stby_mode, g_stby_min, g_soff_min, g_saver_sec);
+    logmsg("standby loaded mode=%d min=%d off=%d saver_sec=%d saver_order=%s", g_stby_mode, g_stby_min, g_soff_min, g_saver_sec, g_saver_rand ? "rand" : "seq");
 }
 
 /* 屏保：黑底大时钟 + 日期 + 底部唤醒提示（横屏居中） */
@@ -1327,7 +1350,7 @@ static void *ui_thread(void *arg)
             if (g_stby_state == 0) {
                 if (idle >= g_stby_min * 60) {
                     g_stby_state = (g_stby_mode == 3) ? 2 : 1;
-                    if (g_stby_state == 1) { saver_rescan(); g_saver_idx = 0; g_saver_last = now; }
+                    if (g_stby_state == 1) { saver_rescan(); g_saver_idx = saver_start_idx(); g_saver_last = now; }
                     logmsg("standby enter state=%d idle=%d", g_stby_state, idle);
                     need = 1;
                 }
@@ -1341,7 +1364,7 @@ static void *ui_thread(void *arg)
             } else if (g_stby_state == 2 && g_stby_mode == 1) {
                 g_stby_state = 1; /* 模式改回仅屏保时从熄屏恢复屏保 */
                 saver_rescan();
-                g_saver_idx = 0;
+                g_saver_idx = saver_start_idx();
                 g_saver_last = now;
                 need = 1;
             }
@@ -1349,7 +1372,8 @@ static void *ui_thread(void *arg)
         /* 屏保照片轮播：每 saver_sec 秒切下一张 */
         if (g_stby_state == 1 && g_saver_count > 0 && now - g_saver_last >= g_saver_sec) {
             g_saver_last = now;
-            g_saver_idx = (g_saver_idx + 1) % g_saver_count;
+            g_saver_idx = saver_next_idx(g_saver_idx);
+            logmsg("saver next idx=%d/%d order=%s", g_saver_idx, g_saver_count, g_saver_rand ? "rand" : "seq");
             need = 1;
         }
         if (now != last_sec || g_sub_dirty || need) {
@@ -1374,6 +1398,7 @@ int main(int argc, char **argv)
             close(vfd);
         }
     }
+    srand((unsigned)time(NULL) ^ ((unsigned)getpid() << 8));
     logmsg("boot pid=%d ver=%s argc=%d name=%s argv0=%s", (int)getpid(), STUB_VERSION, argc, name, argc > 0 ? argv[0] : "(null)");
     mkdir("/dev/mqueue", 0755);
     mount("none", "/dev/mqueue", "mqueue", 0, NULL);

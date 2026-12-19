@@ -4574,8 +4574,11 @@ async function refreshSaver() {
     try {
         var r0 = await fetch('/api/files/download?path=' + encodeURIComponent(STANDBY_PATH) + '&_t=' + Date.now());
         if (r0.ok) {
-            var mm = /^saver_sec\s+(\d+)/m.exec(await r0.text());
+            var t0 = await r0.text();
+            var mm = /^saver_sec\s+(\d+)/m.exec(t0);
             if (mm && $('saverSec')) $('saverSec').value = mm[1];
+            var mo = /^saver_order\s+(\w+)/m.exec(t0);
+            if ($('saverOrder')) $('saverOrder').value = (mo && mo[1] === 'rand') ? 'rand' : 'seq';
         }
     } catch (e) {}
     if (!S.wl.connected) { if (st) st.textContent = '未连接'; box.innerHTML = ''; return; }
@@ -4634,14 +4637,16 @@ async function saveSaverSec() {
         var res = await fetch('/api/files/download?path=' + encodeURIComponent(STANDBY_PATH) + '&_t=' + Date.now());
         if (res.ok) txt = await res.text();
     } catch (e) {}
-    var lines = txt.split(/\r?\n/).filter(function(l) { return l.trim() && !/^saver_sec\s/.test(l); });
+    var ord = ($('saverOrder') && $('saverOrder').value === 'rand') ? 'rand' : 'seq';
+    var lines = txt.split(/\r?\n/).filter(function(l) { return l.trim() && !/^saver_(sec|order)\s/.test(l); });
     lines.push('saver_sec ' + v);
+    lines.push('saver_order ' + ord);
     try {
         var fd = new FormData();
         fd.append('file', new Blob([lines.join('\n') + '\n'], { type: 'text/plain' }), 'standby.txt');
         var r = await fetch('/api/files/upload?path=' + encodeURIComponent(BG_DIR), { method: 'POST', body: fd });
         var data = await r.json();
-        if (data.ok) toast('轮播间隔已保存：' + v + ' 秒', 'success');
+        if (data.ok) toast('轮播设置已保存：' + v + ' 秒 · ' + (ord === 'rand' ? '随机' : '顺序'), 'success');
         else toast('保存失败: ' + (data.error || '未知错误'), 'error');
     } catch (e) {
         toast('保存失败: ' + (e.message || e), 'error');
@@ -4891,8 +4896,11 @@ async function saveStandby() {
     try {
         var res0 = await fetch('/api/files/download?path=' + encodeURIComponent(STANDBY_PATH) + '&_t=' + Date.now());
         if (res0.ok) {
-            var mm = /^saver_sec\s+\d+/m.exec(await res0.text());
-            if (mm) txt += mm[0] + '\n';
+            var t0 = await res0.text();
+            var sm = t0.match(/^saver_sec\s+\d+/m);
+            if (sm) txt += sm[0] + '\n';
+            var om = t0.match(/^saver_order\s+\w+/m);
+            if (om) txt += om[0] + '\n';
         }
     } catch (e) {}
     try {

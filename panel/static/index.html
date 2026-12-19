@@ -783,7 +783,7 @@
 
   <section class="tab-view" id="tabSaver" role="tabpanel" aria-labelledby="tabBtnSaver" hidden>
     <div class="panel-page-inner">
-      <p class="lab-hint">屏保照片轮播：上传的照片保存到 SD 卡 <code>/mnt/card/background/saver/</code>（800×480 BMP）；launcher 进入屏保后按文件名顺序轮播该目录下的所有照片，目录为空时显示黑底大时钟。</p>
+      <p class="lab-hint">屏保照片轮播：上传的照片保存到 SD 卡 <code>/mnt/card/background/saver/</code>（800×480 BMP）；launcher 进入屏保后按所选顺序（顺序/随机）循环轮播该目录下的所有照片，目录为空时显示黑底大时钟。</p>
       <section class="card" id="saverCard">
         <div class="card-header">
           <h2>屏保照片</h2>
@@ -801,7 +801,13 @@
           <label>轮播间隔
             <input type="number" id="saverSec" min="5" max="3600" step="5" value="30" style="width:80px"> 秒
           </label>
-          <button class="btn btn-ghost btn-sm" onclick="saveSaverSec()">保存间隔</button>
+          <label>播放顺序
+            <select id="saverOrder">
+              <option value="seq">顺序</option>
+              <option value="rand">随机</option>
+            </select>
+          </label>
+          <button class="btn btn-ghost btn-sm" onclick="saveSaverSec()">保存设置</button>
         </div>
         <div id="saverList" class="saver-list"></div>
       </section>
@@ -996,6 +1002,6 @@
   </div>
 </div>
 
-<script src="/app.js?v=119"></script>
+<script src="/app.js?v=120"></script>
 </body>
 </html>
