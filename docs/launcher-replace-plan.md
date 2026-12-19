@@ -666,3 +666,6 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - **xwebd**：`handle_get_assistant_status` 解析 `media_playing` 并在 `/api/assistant/status` 返回（boolean）。
 - **面板**：`/api/status` 透传 `media_playing`；`refreshStatus`（5s 轮询）收到 `false` 时清除 `S.radio.current` 与 localStorage，解决设备端语音/其他端停止后刷新仍显示「正在播放」的局限。`app.js v105`。
 - **部署实测**：sair 4.2.7 经 `/api/assistant/upgrade` 热更新（pid 359 不变）；xwebd 1.6.4 经 `/api/self-update` 冷更新（重启约 9s 恢复，pid 313）。`POST /api/assistant/media/play` → `media_playing:true`，`stop` → `false`，面板 `/api/status` 透传一致。
+
+- 电台（`app.js v106`，共 39 台）：云南音乐广播（master HLS + ID3/ADTS AAC `.aac` 分片）经设备实测正常解码后重新加入。同时复核 music_player 支持的源类型：http/https m3u8（含 master）、直连 MP3（ICY/SHOUTcast）；不支持协议相对 `//host` 与停流自愈。
+

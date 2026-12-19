@@ -119,3 +119,10 @@
 - **地方官方**：吉林健康娱乐广播 `live-jlr.jlntv.cn/live/fm1019.m3u8`（TS 64KB/12.7s）、广西综合广播 `bbrtv sIoyCf1Gg`（TS 35KB/4s）、佛山真爱946（`1400389414_BSID_42_audio.m3u8`，TS 27KB/3s）、宜昌新闻综合 `ycrmt.cn/fm/xwt.m3u8`（TS 64KB/5s）、内江综合广播 `scnj.tv/hls_njtv/live/zhgb.m3u8`（TS 107KB/10.3s）
 - **测通留备选未加**：听·沪剧 `r_3103`、乐游广播 `r_3834`、台海新闻 `r_3133`、CRI 环球资讯 `sk.cri.cn/905.m3u8`、宜昌交通 `ycrmt.cn/fm/jtt.m3u8`、宁德综合广播 `0593tv.cn`（TS 195KB/6s 分片偏大）
 - **排除**：哈尔滨音乐/综合广播 `stream.hrbtv.net`（20s 内多次超时不稳）；兰州交通音乐 `liveplus.lzr.com.cn`（分片 ID3+MP3，非 TS）；云南 `gbw.ynradio.cn` 同前。
+
+## 2026-12-19 14:30 云南音乐广播回收 + 源类型能力复核（app.js v106，共 39 台）
+
+- **云南音乐广播** `https://gbw.ynradio.cn/radio/yygb.stream/playlist.m3u8` 重新设备实测：master playlist → chunklist → `.aac` 分片（ID3 头 + ADTS 帧）。设备播放后 music_player 3s 解码 25 ticks、RSS 3.2MB，正常解码，加入 `RADIO_STATIONS`（id `ynmusic`）。此前"ID3+MP3/AAC 非 TS 不支持"的判断是仅本机探测的误判。
+- 能力复核（二进制 + 设备实测）：支持 http/https m3u8（含 master + TS/ID3-AAC 分片）、直连 MP3 流（libstream_source 含 ShoutcastLive/ICY）；不支持协议相对 `//host` 地址（qtfm 系）；上游停流不会自愈（蜻蜓 7 分钟停滞实例）。
+- 直连 MP3 测试源 `http://icecast.radiofrance.fr/fip-midfi.mp3` 设备侧未能验证（网络不可达），MP3 直连能力以历史蜻蜓 64k.mp3 实测为准。
+

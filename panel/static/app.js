@@ -62,7 +62,8 @@ var RADIO_STATIONS = [
     { id: 'gxzh', name: '广西综合广播', region: '综合', rate: '广西广播 · HLS', url: 'https://stream.bbrtv.com:10443/hls/sIoyCf1Gg/sIoyCf1Gg_live.m3u8' },
     { id: 'fs946', name: '佛山电台 · 真爱946', region: '音乐 · 情感', rate: '佛山广播 · HLS', url: 'https://radiopull.radiofoshan.com.cn/live/1400389414_BSID_42_audio.m3u8' },
     { id: 'ycnews', name: '宜昌新闻综合广播', region: '综合', rate: '宜昌广电 · HLS', url: 'https://liveplay.ycrmt.cn/fm/xwt.m3u8' },
-    { id: 'njzh', name: '内江综合广播', region: '综合', rate: '内江广播 · HLS', url: 'https://www.scnj.tv/hls_njtv/live/zhgb.m3u8' }
+    { id: 'njzh', name: '内江综合广播', region: '综合', rate: '内江广播 · HLS', url: 'https://www.scnj.tv/hls_njtv/live/zhgb.m3u8' },
+    { id: 'ynmusic', name: '云南音乐广播', region: '音乐 · 文艺', rate: '云南广播 · HLS', url: 'https://gbw.ynradio.cn/radio/yygb.stream/playlist.m3u8' }
 ];
 
 /* 当前电台 id 持久化到 localStorage: 页面刷新后恢复「正在播放 / 停止」状态 */
