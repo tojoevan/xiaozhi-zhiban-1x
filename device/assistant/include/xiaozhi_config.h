@@ -17,6 +17,7 @@
 #define TLS_HANDSHAKE_TIMEOUT_MS      15000
 #define HELLO_TIMEOUT_MS              10000
 #define LISTEN_TIMEOUT_MS             120000
+#define LISTEN_GUARD_MS               600   /* TTS 播完到开始上行录音的冷却: 等扬声器余音/混响衰减, 防无 AEC 自问自答 */
 #define SPEAK_TIMEOUT_MS              120000
 #define SESSION_TIMEOUT_MS            300000
 #define CLEANUP_TIMEOUT_MS            5000

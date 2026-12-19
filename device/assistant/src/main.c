@@ -1204,6 +1204,8 @@ static void on_proto_json(const char *json, size_t len, void *user_data)
             protocol_handler_send_wake_word_detected(&app->proto, "智伴智伴");
         }
 
+        app->listen_guard_until_ms = 0;   /* 首次聆听: 不冷却 */
+        app->listen_guard_pending = 0;
         state_machine_transition(&app->sm, kStateListening);
     }
     else if (strcmp(type_str, "tts") == 0)
@@ -1252,6 +1254,13 @@ static void on_proto_json(const char *json, size_t len, void *user_data)
                 xiaozhi_state_t cur_state = state_machine_get_state(&app->sm);
                 if (cur_state != kStateCleaning)
                 {
+                    /* 播后冷却(无 AEC 防自问自答): TTS 正常播完后先静默
+                     * LISTEN_GUARD_MS 再开始聆听; 打断路径不受影响 */
+                    if (app->listening_mode != LISTENING_MODE_REALTIME)
+                    {
+                        app->listen_guard_until_ms = get_time_ms() + LISTEN_GUARD_MS;
+                        app->listen_guard_pending = 0;
+                    }
                     state_machine_transition(&app->sm, kStateListening);
                 }
             }
@@ -1365,6 +1374,8 @@ static void on_proto_json(const char *json, size_t len, void *user_data)
                         protocol_handler_clear_send_queue(&app->proto);
                     }
                 }
+                app->listen_guard_until_ms = 0;   /* 抢话打断: 立即聆听, 不冷却 */
+                app->listen_guard_pending = 0;
                 state_machine_transition(&app->sm, kStateListening);
             }
         }
@@ -2016,6 +2027,38 @@ static void do_session_cleanup(app_context_t *app, uint64_t now, uint64_t prev_s
     PLOG_I("CLEANUP", "总清理耗时: %llums (目标 < 200ms)", (unsigned long long)total_ms);
 }
 
+/* 开始聆听: 通知服务端 start_listening "auto" + 启动上行录音(含 precache 排空)。
+ * 从 kStateListening 观察器抽出, 以便播后冷却(listen_guard)到期时由主循环再调用。 */
+static void listening_begin(app_context_t *app, int notify)
+{
+    if (notify && protocol_handler_is_connected(&app->proto))
+    {
+        protocol_handler_send_start_listening(&app->proto,
+            app->listening_mode == LISTENING_MODE_REALTIME ? "realtime" : "auto");
+    }
+    if (app->recorder_initialized)
+    {
+        if (app->recorder_mod.precache.active)
+        {
+            audio_recorder_module_start_sending(&app->recorder_mod);
+            if (protocol_handler_is_connected(&app->proto))
+            {
+                int cached = audio_precache_drain_to_proto(&app->recorder_mod.precache, &app->proto);
+                PLOG_I("STATE", "DEBUG: precache排空完成, 发送了%d帧", cached);
+            }
+            else
+            {
+                audio_precache_stop(&app->recorder_mod.precache);
+                PLOG_W("STATE", "precache排空时连接不可用, 丢弃缓存");
+            }
+        }
+        else if (!audio_recorder_module_is_sending(&app->recorder_mod))
+        {
+            audio_recorder_module_start_sending(&app->recorder_mod);
+        }
+    }
+}
+
 static void on_state_changed(xiaozhi_state_t from, xiaozhi_state_t to, void *user_data)
 {
     app_context_t *app = (app_context_t *)user_data;
@@ -2101,42 +2144,29 @@ static void on_state_changed(xiaozhi_state_t from, xiaozhi_state_t to, void *use
                (unsigned long long)(get_time_ms() - app->session_start_ms));
         watchdog_set_timeout(&app->watchdog, WD_TIMEOUT_ACTIVE);
         display_ctrl_set_session(1);          /* 会话域息屏管理开始计时 */
-        if (protocol_handler_is_connected(&app->proto))
-        {
-            if (app->listening_mode == LISTENING_MODE_REALTIME && from == kStateSpeaking)
-            {
-                PLOG_I("STATE", "Realtime模式: Speaking→Listening, 跳过重复start_listening");
-            }
-            else
-            {
-                protocol_handler_send_start_listening(&app->proto,
-                    app->listening_mode == LISTENING_MODE_REALTIME ? "realtime" : "auto");
-            }
-        }
-        if (app->recorder_initialized)
-        {
-            if (app->recorder_mod.precache.active)
-            {
-                audio_recorder_module_start_sending(&app->recorder_mod);
-                if (protocol_handler_is_connected(&app->proto))
-                {
-                    int cached = audio_precache_drain_to_proto(&app->recorder_mod.precache, &app->proto);
-                    PLOG_I("STATE", "DEBUG: precache排空完成, 发送了%d帧", cached);
-                }
-                else
-                {
-                    audio_precache_stop(&app->recorder_mod.precache);
-                    PLOG_W("STATE", "precache排空时连接不可用, 丢弃缓存");
-                }
-            }
-            else if (!audio_recorder_module_is_sending(&app->recorder_mod))
-            {
-                audio_recorder_module_start_sending(&app->recorder_mod);
-            }
-        }
         if (app->wakeup.started && wakeup_is_feed_active(&app->wakeup))
         {
             wakeup_pause_feed(&app->wakeup);
+        }
+        /* 播后冷却(无 AEC 防自问自答): TTS 正常播完先静默 LISTEN_GUARD_MS,
+         * 再由主循环调用 listening_begin 开始聆听, 等扬声器余音/混响衰减。 */
+        if (app->listen_guard_until_ms > now)
+        {
+            app->listen_guard_pending = 1;
+            PLOG_I("STATE", "播后冷却: %llums 后再开始聆听",
+                   (unsigned long long)(app->listen_guard_until_ms - now));
+            break;
+        }
+        app->listen_guard_until_ms = 0;
+        app->listen_guard_pending = 0;
+        if (app->listening_mode == LISTENING_MODE_REALTIME && from == kStateSpeaking)
+        {
+            PLOG_I("STATE", "Realtime模式: Speaking→Listening, 跳过重复start_listening");
+            listening_begin(app, 0);
+        }
+        else
+        {
+            listening_begin(app, 1);
         }
         break;
     case kStateSpeaking:
@@ -2156,9 +2186,15 @@ static void on_state_changed(xiaozhi_state_t from, xiaozhi_state_t to, void *use
         }
         else
         {
-            if (app->wakeup.started && !wakeup_is_feed_active(&app->wakeup))
+            /* 半双工(无 AEC): 播放期停止上行录音、不恢复唤醒引擎, 避免 TTS 回声
+             * 自触发唤醒/ASR; 打断靠顶部触摸键(0x39 关闭会话)或面板 abort。 */
+            if (app->recorder_initialized && audio_recorder_module_is_sending(&app->recorder_mod))
             {
-                wakeup_resume_feed(&app->wakeup);
+                audio_recorder_module_stop_sending(&app->recorder_mod);
+            }
+            if (app->wakeup.started && wakeup_is_feed_active(&app->wakeup))
+            {
+                wakeup_pause_feed(&app->wakeup);
             }
         }
         break;
@@ -2311,6 +2347,14 @@ static void check_timeouts(app_context_t *app)
         break;
 
     case kStateListening:
+        /* 播后冷却到期: 开始聆听(发 start_listening + 启动上行录音) */
+        if (app->listen_guard_pending && now >= app->listen_guard_until_ms)
+        {
+            app->listen_guard_pending = 0;
+            app->listen_guard_until_ms = 0;
+            PLOG_I("STATE", "播后冷却结束, 开始聆听");
+            listening_begin(app, 1);
+        }
         /* 监听超时 */
         if (now - app->state_enter_time_ms > g_app.listen_timeout_ms)
         {
@@ -2406,6 +2450,8 @@ static void process_pending_wakeup(app_context_t *app)
         {
             audio_precache_start(&app->recorder_mod.precache);
         }
+        app->listen_guard_until_ms = 0;   /* 打断: 立即聆听, 不冷却 */
+        app->listen_guard_pending = 0;
         state_machine_transition(&app->sm, kStateListening);
         return;
     }

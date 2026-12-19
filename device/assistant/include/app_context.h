@@ -100,6 +100,10 @@ typedef struct app_context_t {
      * Listening 而非 Speaking, 旧逻辑只认 TTS 导致 Listening 占比大的对话
      * 累计到阈值必被踢(§待编译 #1)。 */
     uint64_t last_user_voice_ms;
+    /* 播后冷却(无 AEC 防自问自答): TTS 正常播完后延迟 LISTEN_GUARD_MS 才发
+     * start_listening/启动上行; 0=无冷却(打断/首次聆听/Realtime)。 */
+    uint64_t listen_guard_until_ms;
+    int listen_guard_pending;
     int listening_mode;
     int aec_mode;          /* AEC方案: 0=本地NLMS(默认) 1=云端(timestamp配对) */
     int precache_enabled;
