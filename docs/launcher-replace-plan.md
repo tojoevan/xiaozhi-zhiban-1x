@@ -680,3 +680,5 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - **sair 修复（4.2.8）**：`platform_media_play_url` 切台时旧 music_player 异步退出，立即 `mp_open` 偶发 `-5`；改为最多 8 次 ×150ms 重试 `s_open`。远程构建 + 热更新已验证。
 - **实测**：面板点播经代理 → 设备 `play_url live://http://192.168.1.7:18080/live.m3u8` → music_player 正常解码（3s ~25 ticks）；2s 内快速切台成功；**qtfm 协议相对源（`https://ls-hw.qtfm.cn/live/1682.m3u8` 烟台新闻）经代理成功播放（原直连不可播）**。
 
+- 电台大扩充（`app.js v107`，39 → 131 台）：借助 OECT 代理改写协议相对地址，新增 92 台本机 16s 稳定测试 0 失败台（官方直连 49：吉林/云南/佛山/克拉玛依/广西/阿基米德/CRI/宜昌/宁德/山东/北京/河南；qtfm 43：上海/浙江/宁波/嘉兴/广东/四川/安徽/江苏/新疆/唐山/吕梁/咸宁等）。设备实测 上海交通广播（ADTS）与 吉林交通广播（TS）经代理解码正常。明细见 `docs/online-radio.md`。
+
