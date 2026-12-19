@@ -791,3 +791,9 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - `launcher_stub.c`：`gb_lookup` 允许 ASCII；新增 `gb_ink_w()`（按字形实际墨宽+1 推进光标，空格 px/4）；`sub_char_w`/`sub_draw_cp` 优先字库字形，无字形才回退 5x7。`STUB_VERSION 1.1.7`（md5 `16f7073d…`）。
   - 新字库 gb2312_32.bin（1025464B，7540 字形）替换设备 SD `/mnt/card/fonts/` 与 `/var/upgrade/` 副本（**主题字幕字号是 32 不是 42**；42px 也已换新）。/var/upgrade 仅 10MB，换字库前先删旧副本腾空间。
 - 实测：mq 注入 "ABC Mixed 123 中英混排 test"，抓 fb0 确认英文为同字号 STHeiti 点阵、小写正确、按墨宽比例排版。
+
+## 46. 清屏改为状态驱动：IDLE 才清（launcher 1.1.8，2026-12-19）
+
+- 反馈：20s 定时清屏仍会打断阅读；要求 sair 状态不回 IDLE 就一直保留字幕。
+- 改动（`device/launcher-stub/launcher_stub.c`）：删 `SUB_CLEAR_DELAY_MS`/`g_sub_clear_at`，改 `g_sub_clear_pending`（空文本/0x231 置位，新字幕取消）；ui_thread 状态轮询维护 `g_sair_idle`，`sub_clear_tick()` 仅在 IDLE 时执行清屏回等待提示。`STUB_VERSION 1.1.8`。
+- 实测：向 xiaozhi.log 追加伪 `[STATE] SPEAKING` → 注入两行字幕+空文本，抓 fb0 确认字幕保留；改回 `[STATE] Idle` → 日志 `subtitle cleared (state idle)`、屏幕回"点按顶部触摸或智伴智伴语音唤醒"。

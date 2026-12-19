@@ -32,7 +32,7 @@ extern int applib_unregister_app(const char *appname);
 #define FB_PAN_DISPLAY_IOCTL 0x4606
 #define FB_LCD_ENABLE_IOCTL 0x4611 /* 厂商 swc_enable_lcd(1) 用的开屏 ioctl，参数 0=enable */
 #define SUBTITLE_MAX 240
-#define STUB_VERSION "1.1.7" /* 固定版本号：启动时写入 /var/upgrade/.launcher_version，面板据此校验部署 */
+#define STUB_VERSION "1.1.8" /* 固定版本号：启动时写入 /var/upgrade/.launcher_version，面板据此校验部署 */
 
 static int g_pan_warned = 0;
 
@@ -513,12 +513,13 @@ static void status_sair(char *out, int n)
 /* ---- subtitle buffer ----
  * 多行历史: sair 打字机每次推当前句前缀; 同一句的前缀扩展更新最后一行, 新句另起一行,
  * 保留最近 SUB_HIST 行; 显示时按宽度自动折行取最近若干视觉行, 上一行不立即清除。
- * 清屏(空文本/0x231)延迟执行, 避免 listening/自动隐藏时立刻跳回等待提示、文字没看完。 */
+ * 清屏(空文本/0x231)不按定时执行, 而是挂起等待 sair 状态回到 IDLE 才清屏,
+ * 避免 listening/speaking 期间文字还没看完就跳回等待提示。 */
 #define SUB_HIST 8
-#define SUB_CLEAR_DELAY_MS 20000
 static char g_sub[SUBTITLE_MAX + 1];          /* 最新一行(活动检测/等待提示判断用) */
 static char g_sub_lines[SUB_HIST][SUBTITLE_MAX + 1];
-static uint64_t g_sub_clear_at = 0;          /* 待执行清屏时刻(0=无) */
+static volatile int g_sub_clear_pending = 0;  /* 待清屏标志(状态到 IDLE 才执行) */
+static volatile int g_sair_idle = 1;          /* sair 当前是否 IDLE(状态轮询更新) */
 static int g_sub_n = 0;
 static uint64_t mono_ms(void);
 static volatile int g_sub_dirty = 0;
@@ -544,11 +545,11 @@ static int handle_msg(unsigned char *buf, int n)
                 memcpy(g_sub, txt, l);
                 g_sub[l] = 0;
                 if (l == 0) {
-                    /* 空文本清屏: 延迟执行, 保留历史行让用户看完 */
-                    if (g_sub_n > 0) g_sub_clear_at = mono_ms() + SUB_CLEAR_DELAY_MS;
+                    /* 空文本清屏: 挂起, 等 sair 状态回 IDLE 才执行 */
+                    if (g_sub_n > 0) g_sub_clear_pending = 1;
                 } else {
                     int merged = 0;
-                    g_sub_clear_at = 0; /* 新字幕到达, 取消挂起的清屏 */
+                    g_sub_clear_pending = 0; /* 新字幕到达, 取消挂起的清屏 */
                     if (g_sub_n > 0) {
                         char *last = g_sub_lines[g_sub_n - 1];
                         size_t ll = strlen(last);
@@ -579,9 +580,9 @@ static int handle_msg(unsigned char *buf, int n)
         } else if (magic == 0x231) {
             pthread_mutex_lock(&g_sub_lock);
             g_sub[0] = 0;
-            if (g_sub_n > 0) g_sub_clear_at = mono_ms() + SUB_CLEAR_DELAY_MS;
+            if (g_sub_n > 0) g_sub_clear_pending = 1;
             pthread_mutex_unlock(&g_sub_lock);
-            logmsg("subtitle clear request (delayed)");
+            logmsg("subtitle clear request (wait idle)");
             return 1;
         }
     }
@@ -1411,13 +1412,14 @@ present:
     close(fd);
 }
 
-/* 清屏延迟到期后执行真正的清屏(回到等待提示) */
+/* sair 状态回到 IDLE 后执行挂起的清屏(回到等待提示) */
 static void sub_clear_tick(void)
 {
     int due = 0;
+    if (!g_sair_idle) return;
     pthread_mutex_lock(&g_sub_lock);
-    if (g_sub_clear_at && mono_ms() >= g_sub_clear_at) {
-        g_sub_clear_at = 0;
+    if (g_sub_clear_pending) {
+        g_sub_clear_pending = 0;
         g_sub_n = 0;
         g_sub_lines[0][0] = 0;
         g_sub[0] = 0;
@@ -1425,7 +1427,7 @@ static void sub_clear_tick(void)
         due = 1;
     }
     pthread_mutex_unlock(&g_sub_lock);
-    if (due) logmsg("subtitle cleared (delayed)");
+    if (due) logmsg("subtitle cleared (state idle)");
 }
 
 static void *ui_thread(void *arg)
@@ -1450,18 +1452,19 @@ static void *ui_thread(void *arg)
         if ((ticks % 5) == 0) {
             char curst[36];
             status_sair(curst, sizeof(curst));
+            g_sair_idle = (strcmp(curst, "STATE:IDLE") == 0 || strcmp(curst, "STATE:-") == 0);
             if (strcmp(curst, prev_state) != 0) {
                 snprintf(prev_state, sizeof(prev_state), "%s", curst);
                 active = 1;
             }
             /* 非空闲状态视为正在交互，不进入待机 */
-            if (strcmp(curst, "STATE:IDLE") != 0 && strcmp(curst, "STATE:-") != 0) active = 1;
+            if (!g_sair_idle) active = 1;
             char cs[SUBTITLE_MAX + 1];
             int sub_pending;
             pthread_mutex_lock(&g_sub_lock);
             memcpy(cs, g_sub, sizeof(cs));
-            sub_pending = (g_sub_clear_at != 0);
             pthread_mutex_unlock(&g_sub_lock);
+            sub_pending = (g_sub_clear_pending != 0);
             if (strcmp(cs, prev_sub) != 0) {
                 memcpy(prev_sub, cs, sizeof(cs));
                 active = 1;
