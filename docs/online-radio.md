@@ -63,3 +63,15 @@
   - ❌ 苏州儿童广播 / 大连少儿广播 / 河南少儿 / 黑龙江少儿（qtfm HLS）：清单分片是协议相对地址 `//ls-hw-ot.qtfm.cn/...`，`music_player` 不解析→ rx 0、ticks 0；其 mp3 源（`lhttp.qtfm.cn`/`lhttp.qingting.fm`）同为蜻蜓抖动源。
   - ❌ 青岛故事广播 `http://video10.qtv.com.cn/zhibogsgb/manifest.m3u8`：设备可拉清单但不解码（ticks 0）。
 - 面板 `RADIO_STATIONS` 新增 `geli/cctv14/jsstory` 三台（`app.js v93`）；测试后已停播。
+
+## 2026-12-19 补充儿童/故事 HLS 选源（本机验证，未上设备试播）
+
+本机 25–26s 轮询验证（清单刷新+分片下载，全部 0 失败）：
+- ✅ **广州青少年广播**（广州广播电视台，阿基米德 HLS）`http://rscdn.ajmide.com/r_1090/nglive_1090.m3u8`：TS 分片 ~36KB/5s，均速 67kbps，与「蛤蜊讲故事」同一 CDN 同一格式 → 已加入面板 `gzteen`（app.js v95）。
+- 备用（本机稳定，设备兼容性待验）：
+  - 广州青少年广播 喜马拉雅源 `http://live.xmcdn.com/live/259/64.m3u8`：ADTS AAC 分片 ~57KB/7s，绝对地址。
+  - 江西故事广播 `http://live.ximalaya.com/radio-first-page-app/live/613/64.m3u8`：ADTS AAC 分片 ~57KB/7s。
+  - 河北经济（故事）广播 `https://radio.pull.hebtv.com/live/hebjj.m3u8`：TS ~77KB/3s，均速 218kbps。
+  - 马鞍山生活故事广播 `https://rscdn.ajmide.com/r_139/nglive_139.m3u8`：TS ~36KB/5s，均速 66kbps。
+  - 贵州故事广播 `http://satellitepull.cnr.cn/live/wx32gzgsgb/playlist.m3u8`：master→IP 变体（带 wsSession 参数），TS ~80KB，均速 272kbps；依赖跳转与 token，较脆弱。
+- 仍不可用：南宁故事广播 `hls.nntv.cn`（分片超时）；qtfm 系（苏州儿童/大连少儿/河南少儿/黑龙江少儿/阿基米德故事会）分片为协议相对地址 `//ls-hw-ot.qtfm.cn`；湛江/汉川少儿、优优宝贝（zeno.fm）为 mp3 直连非 HLS；青岛故事广播清单可拉不解码。

@@ -613,3 +613,10 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 
 - `panel/static/index.html`：`#radioCard` 从「助手管理」页签移到「自定义控制台」页签 `standbyCard` 之后；去掉内联 `margin-top:16px`（该页签 flex gap=16px）；静态版本升 `app.js?v=94`。
 - 电台逻辑（`RADIO_STATIONS`/`renderRadio`/`doRadioPlay`）未改动，随设备状态刷新自动渲染。
+
+---
+
+## 35. 补充儿童/故事 HLS 源（2026-12-19，本机验证）
+
+- 面板 `RADIO_STATIONS` 新增 `gzteen` 广州青少年广播（阿基米德 HLS `http://rscdn.ajmide.com/r_1090/nglive_1090.m3u8`，TS 5s 分片，本机 26s 稳定，与蛤蜊同 CDN 同格式），`app.js v95`。
+- 本机另测稳定但设备未试播：喜马拉雅 xmcdn 的广州青少年/江西故事（ADTS AAC 7s 分片）、河北故事（TS 3s）、马鞍山生活故事（阿基米德 TS）、贵州故事（master→IP+token 变体）。详表见 `docs/online-radio.md`。

@@ -28,7 +28,8 @@ var RADIO_STATIONS = [
     { id: 'jinling', name: '金陵之声 FM99.7', region: '南京', rate: '官方直播', url: 'http://lzlive.vojs.cn/Hd2hIgM/92/live.m3u8?' },
     { id: 'geli', name: '蛤蜊讲故事', region: '儿童故事', rate: '上海广播 · HLS', url: 'http://rscdn.ajmide.com/r_2951/nglive_2951.m3u8' },
     { id: 'cctv14', name: 'CCTV-14 少儿频道伴音', region: '少儿', rate: '央视 · HLS', url: 'http://piccpndali.v.myalicdn.com/audio/cctv14_2.m3u8' },
-    { id: 'jsstory', name: '江苏故事广播', region: '故事', rate: '江苏广播 · HLS', url: 'http://lzlive.vojs.cn/rWjyus9/92/live.m3u8?' }
+    { id: 'jsstory', name: '江苏故事广播', region: '故事', rate: '江苏广播 · HLS', url: 'http://lzlive.vojs.cn/rWjyus9/92/live.m3u8?' },
+    { id: 'gzteen', name: '广州青少年广播', region: '少儿', rate: '广州广播 · HLS', url: 'http://rscdn.ajmide.com/r_1090/nglive_1090.m3u8' }
 ];
 
 /* 设备助手固件内置 MCP 工具（与 sair mcp_handler.c 同步维护，只读参考） */
