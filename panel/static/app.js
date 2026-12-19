@@ -199,7 +199,20 @@ var RADIO_STATIONS = [
     { id: 'capital', name: 'Capital FM 伦敦', region: '国际 · 英国 流行', rate: 'Global · MP3', url: 'http://media-ice.musicradio.com/CapitalMP3' },
     { id: 'classicfm', name: 'Classic FM', region: '国际 · 英国 古典', rate: 'Global · MP3', url: 'http://media-ice.musicradio.com/ClassicFMMP3' },
     { id: 'rne_rn', name: 'RNE Radio Nacional', region: '国际 · 西班牙', rate: 'RNE · MP3', url: 'https://dispatcher.rndfnk.com/crtve/rne1/mad/mp3/high' },
-    { id: 'kcrw', name: 'KCRW Eclectic 24', region: '国际 · 美国 洛杉矶', rate: 'KCRW · MP3', url: 'https://streams.kcrw.com/e24_mp3' }
+    { id: 'kcrw', name: 'KCRW Eclectic 24', region: '国际 · 美国 洛杉矶', rate: 'KCRW · MP3', url: 'https://streams.kcrw.com/e24_mp3' },
+    { id: 'deyunshe', name: '德云社相声合集', region: '相声', rate: 'zeno.fm · MP3', url: 'https://stream.zeno.fm/yqawwmweq8mtv' },
+    { id: 'ahstory', name: '安徽小说评书广播', region: '评书', rate: '蜻蜓FM · HLS', url: 'https://ls-hw.qtfm.cn/live/1951/64k.m3u8' },
+    { id: 'comedy977', name: '.977 Comedy', region: '国际 · 美国 喜剧', rate: 'StreamTheWorld · MP3', url: 'http://26433.live.streamtheworld.com/977_COMEDY_SC' },
+    { id: 'comedy104', name: 'Comedy 104 Radiostorm', region: '国际 · 美国 喜剧', rate: 'Radiostorm · MP3', url: 'https://ais-sa5.cdnstream1.com/b42761_64mp3' },
+    { id: 'fm181comedy', name: '181.FM Comedy Club', region: '国际 · 美国 喜剧', rate: '181.FM · MP3', url: 'https://listen.181fm.com/181-comedy_128k.mp3' },
+    { id: 'iheartcomedy', name: 'iHeart Comedy', region: '国际 · 美国 喜剧', rate: 'iHeart · HLS', url: 'https://stream.revma.ihrhls.com/zc4902/hls.m3u8' },
+    { id: 'comedyuk', name: 'ComedyUK', region: '国际 · 英国 喜剧', rate: 'RCS · MP3', url: 'https://stream.rcs.revma.com/cp7w38a8hxnwv' },
+    { id: 'rokit_bc', name: 'ROKit British Comedy 1', region: '国际 · 英国 喜剧', rate: 'ROKit · MP3', url: 'https://streaming04.liveboxstream.uk/proxy/roksta14/stream' },
+    { id: 'britcom3', name: 'BritCom 3 Pumpkin FM', region: '国际 · 英国 经典喜剧', rate: 'Pumpkin FM · MP3', url: 'https://cast2.asurahosting.com/proxy/britcom3/stream' },
+    { id: 'ffncomedy', name: 'FFN Comedy', region: '国际 · 德国 喜剧', rate: 'FFN · MP3', url: 'https://ffn.stream36.radiohost.de/ffn-comedy_mp3-192' },
+    { id: 'radiohumor', name: 'Radio Humor', region: '国际 · 捷克 幽默', rate: 'Abradio · MP3', url: 'http://mp3stream4.abradio.cz:8000/humor128.mp3' },
+    { id: 'radiocomedy', name: 'Rádió Comedy', region: '国际 · 匈牙利 喜剧', rate: 'Asura · MP3', url: 'https://a7.asurahosting.com/listen/radio_comedy/radio.mp3' },
+    { id: 'zoo105', name: 'Radio 105 Zoo Radio', region: '国际 · 意大利 喜剧', rate: 'United Radio · MP3', url: 'http://icy.unitedradio.it/105Zoo.mp3' }
 ];
 
 /* 当前电台 id 持久化到 localStorage: 页面刷新后恢复「正在播放 / 停止」状态 */
