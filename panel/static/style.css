@@ -1762,28 +1762,13 @@ body {
 .radio-meta { color: var(--text-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .radio-item .btn { flex-shrink: 0; }
 .radio-tag { color: var(--success); font-size: 11px; white-space: nowrap; }
-/* ---- 电台检测工具条 + 状态徽标 (2026-12-19) ---- */
+/* ---- 电台搜索 ---- */
 .radio-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; }
 .radio-search { flex: 1; min-width: 180px; background: var(--bg-input); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 6px 10px; font: inherit; font-size: 12px; }
 .radio-search:focus { outline: none; border-color: var(--border-focus); }
-.radio-tabs { display: inline-flex; border: 1px solid var(--border-color); border-radius: var(--radius-sm); overflow: hidden; }
-.radio-tabs button { border: 0; background: transparent; color: var(--text-secondary); padding: 6px 10px; font: inherit; font-size: 12px; cursor: pointer; }
-.radio-tabs button + button { border-left: 1px solid var(--border-color); }
-.radio-tabs button.on { background: var(--accent); color: #0a0a0a; }
-.radio-summary { color: var(--text-muted); font-size: 11px; margin: 0 0 10px; }
-.radio-probe { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 2px; }
-.probe-pill { flex-shrink: 0; font-size: 10px; line-height: 1; padding: 3px 6px; border-radius: 999px; }
-.probe-pill.ok { color: var(--success); background: rgba(50,240,140,0.12); }
-.probe-pill.warn { color: var(--warning); background: rgba(245,158,11,0.12); }
-.probe-pill.bad { color: var(--danger); background: rgba(239,68,68,0.12); }
-.probe-pill.none { color: var(--text-muted); background: var(--bg-card-hover); }
-.probe-pill.probing { color: var(--info); background: rgba(59,130,246,0.12); }
-.radio-probe-meta { color: var(--text-muted); font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 520px) {
   .radio-list { grid-template-columns: 1fr; }
   .radio-search { flex: 1 1 100%; }
-  .radio-tabs { flex: 1 1 100%; }
-  .radio-tabs button { flex: 1; }
 }
 
 /* ---- 设备管理 · 背景图片卡 (2026-12-16) ---- */
