@@ -744,3 +744,14 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - 根因：`/var/upgrade/xiaozhi.log` 里 sair 写 ws_token 行时出现一个 **NUL 字节**（截断的 JSON 行 `"token":"…\x00\n`）。`status_sair()` 读 4096B 块后用 `strstr(buf,"[STATE]")` 扫描，C 字符串在 NUL 处截断 → 漏掉该块里 NUL 之后的 `Idle` 行，回退到上一块找到旧的 `Activating` 行并停在 ACTIVATING。
 - 修复：`device/launcher-stub/launcher_stub.c` `status_sair()` 读完缓冲先 `for(...) if (buf[i]==0) buf[i]='\n';` 再扫描。`STUB_VERSION 1.1.2 -> 1.1.3`，md5 `40514b4e1f98561421c318273f0918ea`（26504B），经 Mac 本地面板 `POST /api/launcher/deploy` 构建部署（pid 554，v1.1.3，备份 launcher_new.bak + 本地 21:40 备份）。
 - 验证：宿主用同款逻辑对设备日志抓取复现 ACTIVATING→清理 NUL 后为 IDLE；部署后抓 `/dev/fb0` 转图确认状态行 `STATE:IDLE`。
+
+## 41. 无 AEC 防"自言自语"：播后冷却 + 半双工（sair 4.2.9，2026-12-19）
+
+- 现象：设备无有效 AEC，TTS 外放被麦克风收回 → 服务端 VAD/ASR 当成用户说话 → 新一轮回复，形成自问自答。
+- 改动（`device/assistant/src/main.c`、`include/xiaozhi_config.h`、`include/app_context.h`）：
+  - **①播后冷却**（`LISTEN_GUARD_MS 600`）：TTS 正常播完（`tts stop` 且 `music_player` 播完 `audio_player_stop_with_wait` 之后）设置 `listen_guard_until_ms = now + 600`；`kStateListening` 观察器发现未到期只置 `listen_guard_pending`、不发 `start_listening`/不启动上行；主循环 `check_timeouts` 的 `kStateListening` 分支到期后调 `listening_begin(app,1)`（从观察器抽出的函数：发 `listen start auto` + 启动录音发送 + precache 排空）。打断/首次 hello/Realtime 路径清零 guard、不冷却。
+  - **②半双工**：`kStateSpeaking`（autostop 分支）不再 `wakeup_resume_feed`，且调用 `audio_recorder_module_stop_sending` 停止上行录音（避免播放期 mic 回声继续送服务端）；播完回 Listening 经冷却后 `listening_begin` 重启录音发送。打断靠顶部触摸键 0x39（关闭会话）或面板 abort。
+  - 未采用：方案 3「一轮一唤醒」（每次回复后退回 Idle，每次都要重新唤醒，体验退化，用户否决）。
+  - 方案 4（能量门限 gate：audio_recorder 有 mic_mix/ref(ch2) 可做）与方案 5（`aec_mode=cloud`，hello 声明 `aec:true`）均"可操作但非必要"：4 阈值难调、双讲易误伤；5 依赖服务端支持且受 RTT 制约。
+- 构建/部署：同步源码到构建机 `/opt/zb-build/assistant`，`SDK_PATH=/opt/zb-build/sdk bash build.sh` → 4.2.9（md5 `90fa78ca71e49181739daad6ee291ba1`）；拷回 `device/assistant/prebuilt/sair`，OECT 面板 `POST /api/assistant/upgrade` 热更新（pid 302 不变）。
+- 实测（mq 注入 0x39 模拟顶部触摸唤醒）：TTS 开始→Speaking→`[REC] 已停止发送录音`；TTS 结束 2s 后 Listening→`播后冷却: 600ms 后再开始聆听`→600ms→`播后冷却结束, 开始聆听`→`发送开始监听(模式=auto)`+`已开始发送录音`；再注入 0x39→Cleaning→Idle（清理 9ms）。首次 hello 后 Listening 立即发送（无冷却），预缓存排空正常。
