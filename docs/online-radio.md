@@ -53,3 +53,13 @@
 - **换源**：改用江苏广播官方 HLS `http://lzlive.vojs.cn/Hd2hIgM/92/live.m3u8?`（金陵之声 FM99.7，HLS TS 分片约 73KB/6–7.5s ≈ 80kbps）。原生 `music_player` **直接支持 HLS**，无需改 sair/xwebd。
 - **实测**：设备播放后逐秒采样 30s：每 6 秒到达 1 个 ~78KB 分片，music_player 解码 CPU 稳定 4–8 ticks/s 无断档，audio_service CPU 连续，0x1CC 每秒持续；HLS 清单与分片在电脑侧 0.1–0.3s 返回（对比蜻蜓频繁 3s 超时）。
 - **改动**：`panel/static/app.js` `RADIO_STATIONS` 金陵之声 URL 换为官方 HLS（`app.js v92`）；文档同步。
+
+## 2026-12-19 儿童电台选源
+
+- 候选实测（设备 xwebd 播放 + 逐秒采样 music_player 解码 ticks / wlan0）：
+  - ✅ **蛤蜊讲故事**（阿基米德 FM `http://rscdn.ajmide.com/r_2951/nglive_2951.m3u8`，上海图书馆+上海广播儿童故事 24h 台）：解码 ticks 稳定 12–14/s，连续播放 65s+ 稳定。
+  - ✅ **CCTV-14 少儿频道伴音**（`http://piccpndali.v.myalicdn.com/audio/cctv14_2.m3u8`）：解码 ticks 5–8/s 连续，TS 分片 ~200KB/10s。
+  - ✅ **江苏故事广播**（`http://lzlive.vojs.cn/rWjyus9/92/live.m3u8?`，与金陵之声同官方 HLS 基座）：解码 ticks 5–7/s 连续。
+  - ❌ 苏州儿童广播 / 大连少儿广播 / 河南少儿 / 黑龙江少儿（qtfm HLS）：清单分片是协议相对地址 `//ls-hw-ot.qtfm.cn/...`，`music_player` 不解析→ rx 0、ticks 0；其 mp3 源（`lhttp.qtfm.cn`/`lhttp.qingting.fm`）同为蜻蜓抖动源。
+  - ❌ 青岛故事广播 `http://video10.qtv.com.cn/zhibogsgb/manifest.m3u8`：设备可拉清单但不解码（ticks 0）。
+- 面板 `RADIO_STATIONS` 新增 `geli/cctv14/jsstory` 三台（`app.js v93`）；测试后已停播。

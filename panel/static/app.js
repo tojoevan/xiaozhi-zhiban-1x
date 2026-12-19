@@ -22,9 +22,13 @@ var S = {
 };
 
 /* 在线电台列表（sair play_url 受控入口, 仅 http:// 流; 换台只改这里）
- * 金陵之声改用江苏广播官方 HLS：蜻蜓 64k mp3 源上游频繁停顿/断流导致卡顿（2026-12-19 实测） */
+ * 金陵之声改用江苏广播官方 HLS：蜻蜓 64k mp3 源上游频繁停顿/断流导致卡顿（2026-12-19 实测）
+ * 儿童/故事台：蜻蜓系 HLS 分片为协议相对地址（//host/...），music_player 播不了；下列均为相对分片、设备实测可播 */
 var RADIO_STATIONS = [
-    { id: 'jinling', name: '金陵之声 FM99.7', region: '南京', rate: '官方直播', url: 'http://lzlive.vojs.cn/Hd2hIgM/92/live.m3u8?' }
+    { id: 'jinling', name: '金陵之声 FM99.7', region: '南京', rate: '官方直播', url: 'http://lzlive.vojs.cn/Hd2hIgM/92/live.m3u8?' },
+    { id: 'geli', name: '蛤蜊讲故事', region: '儿童故事', rate: '上海广播 · HLS', url: 'http://rscdn.ajmide.com/r_2951/nglive_2951.m3u8' },
+    { id: 'cctv14', name: 'CCTV-14 少儿频道伴音', region: '少儿', rate: '央视 · HLS', url: 'http://piccpndali.v.myalicdn.com/audio/cctv14_2.m3u8' },
+    { id: 'jsstory', name: '江苏故事广播', region: '故事', rate: '江苏广播 · HLS', url: 'http://lzlive.vojs.cn/rWjyus9/92/live.m3u8?' }
 ];
 
 /* 设备助手固件内置 MCP 工具（与 sair mcp_handler.c 同步维护，只读参考） */

@@ -599,3 +599,10 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - **根因**：蜻蜓 64k mp3 上游频繁停顿/断流（三地实测 5–25s 超时；设备侧 2–4s 零收包、约 7 分钟后停流不重连）。
 - **修复**：`RADIO_STATIONS` 金陵之声改用江苏广播官方 HLS `http://lzlive.vojs.cn/Hd2hIgM/92/live.m3u8?`（`app.js v92`）；`music_player` 原生支持 HLS，sair/xwebd 无需改动。
 - **实测**：设备侧 30s 逐秒采样：每 6s 拉取 ~78KB TS 分片、解码 tick 连续 4–8/s、0x1CC 每秒持续，无停顿。
+
+---
+
+## 33. 新增儿童/故事电台（2026-12-19，实测）
+
+- 面板 `RADIO_STATIONS` 增 3 台（`app.js v93`）：蛤蜊讲故事（阿基米德儿童故事 HLS）、CCTV-14 少儿频道伴音、江苏故事广播；三者设备实测解码连续（ticks 12–14/s、5–8/s、5–7/s）。
+- 排除：苏州儿童/大连少儿/河南少儿/黑龙江少儿（qtfm HLS 分片为 `//host/...` 协议相对地址，music_player 播不了；mp3 源仍为蜻蜓抖动源）；青岛故事广播（清单可拉但不解码）。
