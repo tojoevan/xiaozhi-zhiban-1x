@@ -755,3 +755,13 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - 方案 4（能量门限 gate：audio_recorder 有 mic_mix/ref(ch2) 可做）与方案 5（`aec_mode=cloud`，hello 声明 `aec:true`）均"可操作但非必要"：4 阈值难调、双讲易误伤；5 依赖服务端支持且受 RTT 制约。
 - 构建/部署：同步源码到构建机 `/opt/zb-build/assistant`，`SDK_PATH=/opt/zb-build/sdk bash build.sh` → 4.2.9（md5 `90fa78ca71e49181739daad6ee291ba1`）；拷回 `device/assistant/prebuilt/sair`，OECT 面板 `POST /api/assistant/upgrade` 热更新（pid 302 不变）。
 - 实测（mq 注入 0x39 模拟顶部触摸唤醒）：TTS 开始→Speaking→`[REC] 已停止发送录音`；TTS 结束 2s 后 Listening→`播后冷却: 600ms 后再开始聆听`→600ms→`播后冷却结束, 开始聆听`→`发送开始监听(模式=auto)`+`已开始发送录音`；再注入 0x39→Cleaning→Idle（清理 9ms）。首次 hello 后 Listening 立即发送（无冷却），预缓存排空正常。
+
+## 42. 字幕改多行历史 + 单行跑马灯（launcher 1.1.5，2026-12-19）
+
+- 问题：Speaking 时 sair 打字机每推当前句前缀，launcher 只存 g_sub 一份 → 新句覆盖上一句；超宽长句在 fb_subtitle 里折行并受 max_lines 限制，显示不全。
+- 改动（`device/launcher-stub/launcher_stub.c`）：
+  - 字幕缓冲改为历史数组 `g_sub_lines[8][241]` + `g_sub_n`：handle_msg 收到 0x233/5 文本时，若以最后一行开头（打字机前缀扩展）则更新该行；否则追加新行（满 8 行则丢弃最旧）；空文本/0x231 清空。`g_sub` 仍为最新一行（活动检测用）。
+  - 每行记录写入时刻 `g_sub_line_t0[]`；新增 `fb_subtitle_line()`：单行不换行，总宽 ≤ max_w 直接画；超宽按字符循环滚动（每 `SUB_SCROLL_STEP_MS 300` 步进 1 字，首尾接续填满窗口，无空白/不截断），tick 从该行写入时刻起算（新句从头滚）。
+  - `draw_ui` 显示最近 max_lines 行（仍由字号算：px42→4 行）；`sub_has_scroll()` 在 ui_thread 中驱动连续重绘（约 200ms/帧），否则维持每秒重绘。
+  - `STUB_VERSION 1.1.4 → 1.1.5`，md5 `64cb567a…`（26508B）。
+- 部署：Mac 本地面板 `POST /api/launcher/deploy`（pid 1279）。验证：用 mq 注入 `/launcher_mq` 消息（magic 0x233/5 写在 +0/+0x48/+0x110 均可送达）发长句→"……内容用于验证跑马灯滚动效果这是一"循环窗口；再发"这是第二行"→两行同屏（第一行滚动、第二行静态）；日志 `subtitle update lines=1→2`；0x231 清空后回到等待提示。
