@@ -202,6 +202,8 @@ var RADIO_STATIONS = [
     { id: 'kcrw', name: 'KCRW Eclectic 24', region: '国际 · 美国 洛杉矶', rate: 'KCRW · MP3', url: 'https://streams.kcrw.com/e24_mp3' },
     { id: 'deyunshe', name: '德云社相声合集', region: '相声', rate: 'zeno.fm · MP3', url: 'https://stream.zeno.fm/yqawwmweq8mtv' },
     { id: 'ahstory', name: '安徽小说评书广播', region: '评书', rate: '蜻蜓FM · HLS', url: 'https://ls-hw.qtfm.cn/live/1951/64k.m3u8' },
+    { id: 'zbpp277', name: '正经叭叭 · vol.277', region: '中文脱口秀 · 播客单集', rate: '蜻蜓FM · M4A', url: 'https://podcast.xmcdn.com/storages/d331-audiofreehighqps/D9/41/GKwRIRwO0PbkAkRsXQT8dd1V.m4a?channel=rss&album_id=50908022&track_id=1033282682&uid=25494227' },
+    { id: 'zbpp276', name: '正经叭叭 · vol.276', region: '中文脱口秀 · 播客单集', rate: '蜻蜓FM · M4A', url: 'https://podcast.xmcdn.com/storages/bca2-audiofreehighqps/98/09/GKwRIUEOyE3LAt0_3QT44pD7.m4a?channel=rss&album_id=50908022&track_id=1031610373&uid=25494227' },
     { id: 'comedy977', name: '.977 Comedy', region: '国际 · 美国 喜剧', rate: 'StreamTheWorld · MP3', url: 'http://26433.live.streamtheworld.com/977_COMEDY_SC' },
     { id: 'comedy104', name: 'Comedy 104 Radiostorm', region: '国际 · 美国 喜剧', rate: 'Radiostorm · MP3', url: 'https://ais-sa5.cdnstream1.com/b42761_64mp3' },
     { id: 'fm181comedy', name: '181.FM Comedy Club', region: '国际 · 美国 喜剧', rate: '181.FM · MP3', url: 'https://listen.181fm.com/181-comedy_128k.mp3' },
