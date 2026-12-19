@@ -4289,7 +4289,7 @@ function canvasToBmp(c) {
     dv.setUint32(34, rowSize * H, true);
     dv.setUint32(38, 2835, true);
     dv.setUint32(42, 2835, true);
-    var off = 54;
+    var off = 0; /* 像素区偏移从 0 起算，q 再加文件头 54 字节 */
     for (var y = H - 1; y >= 0; y--) {
         var q = 54 + off;
         for (var x = 0; x < W; x++) {
