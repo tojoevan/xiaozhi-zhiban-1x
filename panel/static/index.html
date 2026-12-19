@@ -150,7 +150,7 @@
         <div class="panel-page-inner">
         <div class="grid-2col">
           <section class="card" id="deviceSection">
-            <div class="card-header"><h2>设备状态</h2></div>
+            <div class="card-header"><h2>设备状态</h2><div class="card-actions"><button class="btn btn-ghost btn-sm" onclick="manualRefreshStatus(this)">刷新</button></div></div>
             <div class="connect-bar" style="margin-bottom:14px">
               <span id="connStatus" class="status-pill offline"><span class="status-dot offline"></span>离线</span>
               <input type="text" id="deviceHost" class="input-host" value="" placeholder="设备IP / localhost">
@@ -553,7 +553,7 @@
         </div>
 
         <section class="card" id="connDeviceStatusCard">
-          <div class="card-header"><h2>设备状态</h2><div class="card-actions"><span id="connDevState" class="status-pill offline"><span class="status-dot offline"></span>离线</span></div></div>
+          <div class="card-header"><h2>设备状态</h2><div class="card-actions"><span id="connDevState" class="status-pill offline"><span class="status-dot offline"></span>离线</span><button class="btn btn-ghost btn-sm" onclick="manualRefreshStatus(this)">刷新</button></div></div>
           <div class="stat-grid">
             <div class="stat-item"><span class="stat-label">设备型号</span><span id="connDevModel" class="stat-value">--</span></div>
             <div class="stat-item"><span class="stat-label">内核版本</span><span id="connDevKernel" class="stat-value">--</span></div>
@@ -927,6 +927,6 @@
   </div>
 </div>
 
-<script src="/app.js?v=98"></script>
+<script src="/app.js?v=99"></script>
 </body>
 </html>

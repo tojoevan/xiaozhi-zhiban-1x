@@ -1736,6 +1736,19 @@ async function blSavePersist() {
     }
 }
 
+/* 设备状态卡片右上角「刷新」：手动拉一次 /api/status，按钮短暂反馈 */
+async function manualRefreshStatus(btn) {
+    if (!S.wl.connected) { toast('未连接设备', 'error'); return; }
+    var old = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '刷新中…'; }
+    try {
+        await refreshStatus();
+        toast('设备状态已刷新', 'success');
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = old; }
+    }
+}
+
 async function refreshStatus() {
     if (!S.wl.connected) return;
     try {

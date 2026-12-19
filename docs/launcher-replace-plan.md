@@ -629,3 +629,10 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 - 静态版本 `app.js v97`。
 
 - 修复（app.js v98）：新增 `refreshTabData()`，在连接建立（自动恢复连接 / 手动连接 / 断线重连）后补刷当前页签数据；解决直接打开或刷新 `#custom` 时页面在连接就绪前就执行 `refreshBackground()` 导致显示「未连接」、背景图/主题/待机不回显的问题。
+
+---
+
+## 37. 设备状态卡片刷新按钮（2026-12-19）
+
+- 控制面板「设备状态」卡（`#deviceSection`）标题栏右侧新增「刷新」按钮；连接页同名「设备状态」卡（`#connDeviceStatusCard`）在状态徽标右侧也加同款按钮，两处共用 `manualRefreshStatus(this)`：未连接时 toast 提示，连接后拉一次 `/api/status` 刷新本卡及连接页字段，按钮短暂禁用并显示「刷新中…」。
+- 静态版本 `app.js v99`。
