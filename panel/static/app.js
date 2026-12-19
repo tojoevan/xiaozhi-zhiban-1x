@@ -44,7 +44,25 @@ var RADIO_STATIONS = [
     { id: 'bach', name: '巴赫电台', region: '古典音乐', rate: '阿基米德 · HLS', url: 'https://rscdn.ajmide.com/r_3146/nglive_3146.m3u8' },
     { id: 'xj803', name: '刑警803', region: '广播剧 · 侦探', rate: '阿基米德 · HLS', url: 'https://rscdn.ajmide.com/r_3827/ng3827.m3u8' },
     { id: 'wenhua', name: '上海纪实 · 文化中国', region: '文化', rate: '阿基米德 · HLS', url: 'https://rscdn.ajmide.com/r_3171/nglive_3171.m3u8' },
-    { id: 'gxart', name: '广西文艺广播 FM950', region: '音乐 · 文艺', rate: '广西广播 · HLS', url: 'https://stream.bbrtv.com:10443/hls/rCjJ4Y1MR/rCjJ4Y1MR_live.m3u8' }
+    { id: 'gxart', name: '广西文艺广播 FM950', region: '音乐 · 文艺', rate: '广西广播 · HLS', url: 'https://stream.bbrtv.com:10443/hls/rCjJ4Y1MR/rCjJ4Y1MR_live.m3u8' },
+    { id: 'yyzs', name: '音乐之声', region: '音乐', rate: '央广 · HLS', url: 'https://ngcdn001.cnr.cn/live/yyzs/index.m3u8' },
+    { id: 'jjzs', name: '经济之声', region: '财经', rate: '央广 · HLS', url: 'https://ngcdn001.cnr.cn/live/jjzs/index.m3u8' },
+    { id: 'jtgb', name: '中国交通广播', region: '交通', rate: '央广 · HLS', url: 'https://ngcdn002.cnr.cn/live/gsgljtgb/index.m3u8' },
+    { id: 'hyhq', name: '中文环球广播', region: '国际', rate: 'CRI · HLS', url: 'http://sk.cri.cn/hyhq.m3u8' },
+    { id: 'nhzs', name: '南海之声', region: '资讯', rate: 'CRI · HLS', url: 'http://sk.cri.cn/nhzs.m3u8' },
+    { id: 'jsnews', name: '江苏新闻广播', region: '新闻', rate: '江苏广播 · HLS', url: 'http://lzlive.vojs.cn/5Fo8mMX/92/live.m3u8' },
+    { id: 'jsclassic', name: '江苏经典流行音乐广播', region: '音乐', rate: '江苏广播 · HLS', url: 'http://lzlive.vojs.cn/2wtSfrS/92/live.m3u8' },
+    { id: 'jstraffic', name: '江苏交通广播', region: '交通', rate: '江苏广播 · HLS', url: 'http://lzlive.vojs.cn/4TaHTeL/92/live.m3u8' },
+    { id: 'jingju', name: '听 · 京剧', region: '戏曲', rate: '阿基米德 · HLS', url: 'https://rscdn.ajmide.com/r_3106/nglive_3106.m3u8' },
+    { id: 'kunqu', name: '听 · 昆曲', region: '戏曲', rate: '阿基米德 · HLS', url: 'https://rscdn.ajmide.com/r_3115/nglive_3115.m3u8' },
+    { id: 'huangmei', name: '听 · 黄梅戏', region: '戏曲', rate: '阿基米德 · HLS', url: 'https://rscdn.ajmide.com/r_3114/nglive_3114.m3u8' },
+    { id: 'classic947eu', name: '947爱乐厅 · 欧洲现场', region: '古典音乐', rate: '上海广播 · HLS', url: 'https://rscdn.ajmide.com/r_3830/nglive_3830.m3u8' },
+    { id: 'milnews', name: '军事新闻', region: '军事', rate: '阿基米德 · HLS', url: 'https://rscdn.ajmide.com/r_3124/nglive_3124.m3u8' },
+    { id: 'jlent', name: '吉林健康娱乐广播', region: '娱乐 · 经典', rate: '吉林广播 · HLS', url: 'https://live-jlr.jlntv.cn/live/fm1019.m3u8' },
+    { id: 'gxzh', name: '广西综合广播', region: '综合', rate: '广西广播 · HLS', url: 'https://stream.bbrtv.com:10443/hls/sIoyCf1Gg/sIoyCf1Gg_live.m3u8' },
+    { id: 'fs946', name: '佛山电台 · 真爱946', region: '音乐 · 情感', rate: '佛山广播 · HLS', url: 'https://radiopull.radiofoshan.com.cn/live/1400389414_BSID_42_audio.m3u8' },
+    { id: 'ycnews', name: '宜昌新闻综合广播', region: '综合', rate: '宜昌广电 · HLS', url: 'https://liveplay.ycrmt.cn/fm/xwt.m3u8' },
+    { id: 'njzh', name: '内江综合广播', region: '综合', rate: '内江广播 · HLS', url: 'https://www.scnj.tv/hls_njtv/live/zhgb.m3u8' }
 ];
 
 /* 设备助手固件内置 MCP 工具（与 sair mcp_handler.c 同步维护，只读参考） */

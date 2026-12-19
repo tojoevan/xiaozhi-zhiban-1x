@@ -107,3 +107,15 @@
 - ✅ **广西文艺广播 FM950** `https://stream.bbrtv.com:10443/hls/rCjJ4Y1MR/rCjJ4Y1MR_live.m3u8`（广西广播 TS 35KB/4s）
 - 测通留作备选：听·昆曲 `r_3115`、听·京剧 `r_3106`、听·沪剧 `r_3103`、听·黄梅戏 `r_3114`、乐游广播 `r_3834`、军事新闻 `r_3124`、台海新闻 `r_3133`（均阿基米德 TS 35KB/5s）；哈尔滨音乐广播 `stream.hrbtv.net/yypl/playlist.m3u8`（TS 25KB/4s，有 1 次超时，不稳）。
 - 排除：云南音乐广播 `gbw.ynradio.cn`（HLS 分片 ID3 头含 MP3/AAC 帧，非 TS/非 ADTS，设备不经验证不用）；qtfm/qingting 系仍为协议相对地址；央视/卫视伴音类为视频 HLS 选音轨同格式但与本设备定位偏离，未测。
+
+## 2026-12-19 13:45 大规模补充（央广/CRI/江苏/戏曲/地方官方，共 38 台）
+
+对 27 个新候选做 20s 稳定测试（TS 分片、绝对地址），0 失败则加入 `RADIO_STATIONS`（`app.js v102`，共 38 台）：
+- **央广**：音乐之声 `https://ngcdn001.cnr.cn/live/yyzs/index.m3u8`、经济之声 `.../jjzs/index.m3u8`、中国交通广播 `https://ngcdn002.cnr.cn/live/gsgljtgb/index.m3u8`（TS 64KB/10s，0 失败）
+- **CRI**：中文环球 `http://sk.cri.cn/hyhq.m3u8`、南海之声 `http://sk.cri.cn/nhzs.m3u8`（TS 64KB/3s，0 失败）
+- **江苏广播**：新闻 `5Fo8mMX`、经典流行音乐 `2wtSfrS`、交通 `4TaHTeL`（lzlive，TS 64–65KB/7.5s）
+- **戏曲**：听·京剧 `r_3106`、听·昆曲 `r_3115`、听·黄梅戏 `r_3114`（阿基米德，TS 35KB/5s）
+- **其他内容台**：947爱乐厅·欧洲现场 `r_3830`、军事新闻 `r_3124`
+- **地方官方**：吉林健康娱乐广播 `live-jlr.jlntv.cn/live/fm1019.m3u8`（TS 64KB/12.7s）、广西综合广播 `bbrtv sIoyCf1Gg`（TS 35KB/4s）、佛山真爱946（`1400389414_BSID_42_audio.m3u8`，TS 27KB/3s）、宜昌新闻综合 `ycrmt.cn/fm/xwt.m3u8`（TS 64KB/5s）、内江综合广播 `scnj.tv/hls_njtv/live/zhgb.m3u8`（TS 107KB/10.3s）
+- **测通留备选未加**：听·沪剧 `r_3103`、乐游广播 `r_3834`、台海新闻 `r_3133`、CRI 环球资讯 `sk.cri.cn/905.m3u8`、宜昌交通 `ycrmt.cn/fm/jtt.m3u8`、宁德综合广播 `0593tv.cn`（TS 195KB/6s 分片偏大）
+- **排除**：哈尔滨音乐/综合广播 `stream.hrbtv.net`（20s 内多次超时不稳）；兰州交通音乐 `liveplus.lzr.com.cn`（分片 ID3+MP3，非 TS）；云南 `gbw.ynradio.cn` 同前。
