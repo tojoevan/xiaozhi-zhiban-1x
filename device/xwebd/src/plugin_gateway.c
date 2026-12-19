@@ -270,7 +270,7 @@ static int parse_plug_response(char *buf, int len, int *code, int *body_off, int
     return 0;
 }
 
-int xwplug_forward(int client_fd, const char *method, const char *plugin_path,
+static int xwplug_forward_inner(int client_fd, const char *method, const char *plugin_path,
                    const char *query, const char *body, int body_len)
 {
     /* plugin_path = "<name>/<sub...>"; 无 '/' 则无 sub */
@@ -359,6 +359,17 @@ int xwplug_forward(int client_fd, const char *method, const char *plugin_path,
 fwd_fail:
     close(fd);
     return send_json(client_fd, 502, "{\"error\":\"plugin write fail\"}"), 1;
+}
+
+/* 转发函数自己负责关闭 client_fd: 主循环 ret==1 表示"已处理, 不再关闭"。
+ * 之前这里直接 return 1 而未关 fd, 每个走插件转发的请求(/api/files, /api/backlight 等)
+ * 都在 xwebd 里泄漏一个 CLOSE_WAIT socket(2026-12-19 定位到 164 个, 持续吃内存)。 */
+int xwplug_forward(int client_fd, const char *method, const char *plugin_path,
+                   const char *query, const char *body, int body_len)
+{
+    xwplug_forward_inner(client_fd, method, plugin_path, query, body, body_len);
+    close(client_fd);
+    return 1;
 }
 
 /* ---- 内部插件请求(2026-08-31, 灯控三灯聚合用): 不走 client socket ----
