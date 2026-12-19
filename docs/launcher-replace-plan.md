@@ -606,3 +606,10 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 
 - 面板 `RADIO_STATIONS` 增 3 台（`app.js v93`）：蛤蜊讲故事（阿基米德儿童故事 HLS）、CCTV-14 少儿频道伴音、江苏故事广播；三者设备实测解码连续（ticks 12–14/s、5–8/s、5–7/s）。
 - 排除：苏州儿童/大连少儿/河南少儿/黑龙江少儿（qtfm HLS 分片为 `//host/...` 协议相对地址，music_player 播不了；mp3 源仍为蜻蜓抖动源）；青岛故事广播（清单可拉但不解码）。
+
+---
+
+## 34. 「电台 / 点播」卡片移到自定义控制台最下方（2026-12-19）
+
+- `panel/static/index.html`：`#radioCard` 从「助手管理」页签移到「自定义控制台」页签 `standbyCard` 之后；去掉内联 `margin-top:16px`（该页签 flex gap=16px）；静态版本升 `app.js?v=94`。
+- 电台逻辑（`RADIO_STATIONS`/`renderRadio`/`doRadioPlay`）未改动，随设备状态刷新自动渲染。
