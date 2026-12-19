@@ -338,6 +338,10 @@ function switchTab(name) {
     var tabs = ['connect', 'kernel', 'assistant', 'device', 'custom', 'classic'];
     if (tabs.indexOf(name) < 0) name = 'connect';
     S.tab = name;
+    /* 页签写入 URL hash：刷新后停留在当前页签，便于分享/收藏具体页 */
+    if (location.hash !== '#' + name) {
+        try { history.replaceState(null, '', '#' + name); } catch (e) { location.hash = name; }
+    }
     tabs.forEach(function(t) {
         var suffix = t.charAt(0).toUpperCase() + t.slice(1);
         $('tab' + suffix).hidden = (t !== name);
@@ -4478,7 +4482,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
     applyMode();
     applyTheme();
-    switchTab('connect');
+    var initTab = (location.hash || '').replace(/^#/, '');
+    switchTab(initTab || 'connect');
     initConnectionPrefs();
     updateSairLocks();
     restoreConnection();

@@ -620,3 +620,10 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 
 - 面板 `RADIO_STATIONS` 新增 `gzteen` 广州青少年广播（阿基米德 HLS `http://rscdn.ajmide.com/r_1090/nglive_1090.m3u8`，TS 5s 分片，本机 26s 稳定，与蛤蜊同 CDN 同格式），`app.js v95`。
 - 本机另测稳定但设备未试播：喜马拉雅 xmcdn 的广州青少年/江西故事（ADTS AAC 7s 分片）、河北故事（TS 3s）、马鞍山生活故事（阿基米德 TS）、贵州故事（master→IP+token 变体）。详表见 `docs/online-radio.md`。
+
+---
+
+## 36. 页签位置记入 URL（2026-12-19）
+
+- `switchTab()` 把当前页签写入地址栏 hash（`#connect/#kernel/#assistant/#device/#custom/#classic`，用 `history.replaceState` 不产生历史记录）；`DOMContentLoaded` 初始化改为按 `location.hash` 打开对应页签（缺省仍 `connect`），刷新不再跳回首页，也可收藏/分享具体页签。
+- 静态版本 `app.js v97`。
