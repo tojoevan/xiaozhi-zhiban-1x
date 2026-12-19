@@ -775,3 +775,10 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - `STUB_VERSION 1.1.6`，md5 `de8cc868…`，经 Mac 本地面板 `/api/launcher/deploy` 部署（v1.1.5→1.1.6，设备备份 launcher_new.bak）。
 - 实测（mq 注入 0x233 长句+短句）：日志 `subtitle update lines=1→2→3`；抓 fb0 确认长句折 4 视觉行、第二行追加、无滚动丢字。0x231 延迟清屏按 20s 生效。
 - 排障记录：测试中 mq 注入一度无效——构建机 `/tmp/mq_sub` 二进制与源码不一致（实际只写 mq+0x0，launcher get_msg 只拷 +0x48 起载荷）→ 重编后恢复；设备端测试工具/快照已清理。
+
+## 44. TTS 整句上屏，修复上一句文字残缺（sair 4.2.10，2026-12-19）
+
+- 反馈：语音朗读完一句，屏幕文字还没显示完整就开始显示下一句。
+- 根因：打字机 250ms/字 常落后于语音，下一句 `sentence_start` 到达时上一句只推了前缀，launcher 多行历史里上一句永远残缺。
+- 改动（`device/assistant/src/main.c`）：取消逐字节奏，`sentence_start` 整句立即推送（`g_type_done=1`，typing_tick/finish_typing 自然空转）。
+- 构建/部署：4.2.10（md5 `b1304979…`）→ 拷回 `device/assistant/prebuilt/sair` + 同步 OECT 面板 `/opt/zhiban-panel/device/assistant/prebuilt/sair` → `POST /api/assistant/upgrade` 热更新（pid 302 不变，唤醒检测已启动）。注意：OECT 面板用的是其目录内 prebuilt 副本，仅更新本地仓库再调 upgrade 会推旧版。

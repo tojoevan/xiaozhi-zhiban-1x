@@ -230,18 +230,19 @@ static void subtitle_set(int type, const char *text)
     /* 需求②: 屏幕底部字幕仅显示回复(TTS)内容, 渲染由原生 wiki 场景完成 */
     if (type == SUBTITLE_TYPE_TTS && text && text[0])
     {
-        /* 打字机流式: 立即显示句首 2 字, 余下由主循环 tick 按语音节奏推进 */
+        /* 4.2.10: 取消逐字打字机节奏, 句子整句立即上屏。
+         * 原因: 250ms/字 的打字速度常落后于语音, 下一句 sentence_start 到达时
+         * 上一句只显示了前缀, launcher 多行历史里上一句永远残缺。整句推送后
+         * 打字机状态直接置完成, typing_tick/finish_typing 自然空转。 */
         char head[SUBTITLE_MAX_LEN];
-        int bytes;
         pthread_mutex_lock(&g_subtitle_mutex);
         strncpy(g_type_full, text, SUBTITLE_MAX_LEN - 1);
         g_type_full[SUBTITLE_MAX_LEN - 1] = '\0';
         g_type_chars = utf8_char_count(g_type_full);
-        g_type_shown = (g_type_chars > 2) ? 2 : g_type_chars;
-        g_type_start_ms = get_time_ms();
-        g_type_done = (g_type_shown >= g_type_chars);
+        g_type_shown = g_type_chars;
+        g_type_done = 1;
         g_subtitle_hide_ms = 0; /* 新句到达, 取消挂起的清屏计划 */
-        bytes = utf8_prefix_bytes(g_type_full, g_type_shown);
+        int bytes = utf8_prefix_bytes(g_type_full, g_type_chars);
         memcpy(head, g_type_full, bytes);
         pthread_mutex_unlock(&g_subtitle_mutex);
         head[bytes] = '\0';
