@@ -32,7 +32,7 @@ extern int applib_unregister_app(const char *appname);
 #define FB_PAN_DISPLAY_IOCTL 0x4606
 #define FB_LCD_ENABLE_IOCTL 0x4611 /* 厂商 swc_enable_lcd(1) 用的开屏 ioctl，参数 0=enable */
 #define SUBTITLE_MAX 240
-#define STUB_VERSION "1.1.2" /* 固定版本号：启动时写入 /var/upgrade/.launcher_version，面板据此校验部署 */
+#define STUB_VERSION "1.1.3" /* 固定版本号：启动时写入 /var/upgrade/.launcher_version，面板据此校验部署 */
 
 static int g_pan_warned = 0;
 
@@ -415,6 +415,9 @@ static void status_sair(char *out, int n)
         lseek(fd, start, SEEK_SET);
         int len = read(fd, buf, (size_t)(pos - start));
         if (len <= 0) break;
+        /* 日志里偶发 NUL 字节(sair 写 ws_token 行时截断), strstr 会在 NUL 处停下,
+         * 导致漏掉比 NUL 更新的 [STATE] 行而卡在旧状态(如 ACTIVATING)。先清理为换行。 */
+        for (int i = 0; i < len; i++) if (buf[i] == '\0') buf[i] = '\n';
         buf[len] = 0;
         char *q = buf;
         while ((q = strstr(q, "[STATE]")) != NULL) {
