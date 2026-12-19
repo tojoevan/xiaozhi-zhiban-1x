@@ -543,7 +543,7 @@ function resolveConfirm(result) {
 /* 顶层页签切换: 只切 section 的 hidden, 不碰原有 wired/wireless
  * 状态机、轮询和日志逻辑。切回原页时重算 viewport 高度(它原本由 applyMode 驱动) */
 function switchTab(name) {
-    var tabs = ['connect', 'kernel', 'assistant', 'radio', 'device', 'custom', 'saver', 'classic'];
+    var tabs = ['connect', 'kernel', 'assistant', 'device', 'custom', 'radio', 'saver', 'classic'];
     if (tabs.indexOf(name) < 0) name = 'connect';
     S.tab = name;
     /* 页签写入 URL hash：刷新后停留在当前页签，便于分享/收藏具体页 */
