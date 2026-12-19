@@ -765,3 +765,13 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - `draw_ui` 显示最近 max_lines 行（仍由字号算：px42→4 行）；`sub_has_scroll()` 在 ui_thread 中驱动连续重绘（约 200ms/帧），否则维持每秒重绘。
   - `STUB_VERSION 1.1.4 → 1.1.5`，md5 `64cb567a…`（26508B）。
 - 部署：Mac 本地面板 `POST /api/launcher/deploy`（pid 1279）。验证：用 mq 注入 `/launcher_mq` 消息（magic 0x233/5 写在 +0/+0x48/+0x110 均可送达）发长句→"……内容用于验证跑马灯滚动效果这是一"循环窗口；再发"这是第二行"→两行同屏（第一行滚动、第二行静态）；日志 `subtitle update lines=1→2`；0x231 清空后回到等待提示。
+
+## 43. 字幕折行 + 清屏延迟（launcher 1.1.6，2026-12-19）
+
+- 反馈：跑马灯效果不好；listening 时立即清屏跳回"点按顶部触摸…"提示，上一轮对话文字没看完。
+- 改动（`device/launcher-stub/launcher_stub.c`）：
+  - 删除单行跑马灯（`fb_subtitle_line`/`sub_measure`/`sub_has_scroll`/`SUB_SCROLL_STEP_MS`），新增 `sub_flow()`：单条字幕按宽度自动折行（中文按 px 宽、ASCII 按 6*s_ascii），显示最近 max_lines 个**视觉行**（px42→4 行），上一轮文字保留。
+  - 清屏延迟：空文本/0x231 不立即清，置 `g_sub_clear_at=now+20s`（`SUB_CLEAR_DELAY_MS`），期间新字幕到达取消挂起；到期 `sub_clear_tick()` 才真清回等待提示；挂起期间不进入待机。
+  - `STUB_VERSION 1.1.6`，md5 `de8cc868…`，经 Mac 本地面板 `/api/launcher/deploy` 部署（v1.1.5→1.1.6，设备备份 launcher_new.bak）。
+- 实测（mq 注入 0x233 长句+短句）：日志 `subtitle update lines=1→2→3`；抓 fb0 确认长句折 4 视觉行、第二行追加、无滚动丢字。0x231 延迟清屏按 20s 生效。
+- 排障记录：测试中 mq 注入一度无效——构建机 `/tmp/mq_sub` 二进制与源码不一致（实际只写 mq+0x0，launcher get_msg 只拷 +0x48 起载荷）→ 重编后恢复；设备端测试工具/快照已清理。

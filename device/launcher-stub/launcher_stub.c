@@ -32,7 +32,7 @@ extern int applib_unregister_app(const char *appname);
 #define FB_PAN_DISPLAY_IOCTL 0x4606
 #define FB_LCD_ENABLE_IOCTL 0x4611 /* 厂商 swc_enable_lcd(1) 用的开屏 ioctl，参数 0=enable */
 #define SUBTITLE_MAX 240
-#define STUB_VERSION "1.1.5" /* 固定版本号：启动时写入 /var/upgrade/.launcher_version，面板据此校验部署 */
+#define STUB_VERSION "1.1.6" /* 固定版本号：启动时写入 /var/upgrade/.launcher_version，面板据此校验部署 */
 
 static int g_pan_warned = 0;
 
@@ -350,20 +350,10 @@ static int fb_subtitle(int x0, int y0, int max_w, int max_lines, uint16_t color,
     return line;
 }
 
-/* ---- 单行字幕(不换行): 总宽超 max_w 时按字符循环滚动(跑马灯) ---- */
-#define SUB_SCROLL_STEP_MS 300
-
+/* ---- 字幕折行绘制: 单条字幕超宽按字自动换行 ---- */
 static int sub_char_w(uint32_t cp, int px, int s_ascii)
 {
     return (cp < 0x80) ? 6 * s_ascii : px;
-}
-
-static int sub_measure(const char *s, int px, int s_ascii)
-{
-    int w = 0;
-    const unsigned char *p = (const unsigned char *)s;
-    while (*p) w += sub_char_w(utf8_next(&p), px, s_ascii);
-    return w;
 }
 
 static void sub_draw_cp(int x, int y, uint16_t color, int px, int s_ascii, uint32_t cp)
@@ -383,47 +373,27 @@ static void sub_draw_cp(int x, int y, uint16_t color, int px, int s_ascii, uint3
     }
 }
 
-static void fb_subtitle_line(int x0, int y, int max_w, uint16_t color, int px, const char *s, int tick)
+/* 按 max_w 自动折行绘制一条字幕。base=该条字幕首视觉行的全局行号,
+ * top_row=仅绘制全局行号 >= top_row 的行(超出屏幕上限不画)。返回该条占用的视觉行数。 */
+static int sub_flow(int x0, int y0, int max_w, int y_limit, int lh, uint16_t color, int px,
+                    int s_ascii, const char *s, int base, int top_row)
 {
-    if (!g_fb || !s || !s[0]) return;
-    int s_ascii = (px + 3) / 7;
-    if (s_ascii < 1) s_ascii = 1;
-    const unsigned char *p0 = (const unsigned char *)s;
-    int total_w = sub_measure(s, px, s_ascii);
-    if (total_w <= max_w) {
-        int x = x0;
-        const unsigned char *p = p0;
-        while (*p) {
-            uint32_t cp = utf8_next(&p);
-            sub_draw_cp(x, y, color, px, s_ascii, cp);
-            x += sub_char_w(cp, px, s_ascii);
+    int row = 0, x = 0, gx = x0;
+    const unsigned char *p = (const unsigned char *)s;
+    while (*p) {
+        uint32_t cp = utf8_next(&p);
+        if (cp == '\n') { row++; x = 0; gx = x0; continue; }
+        int w = sub_char_w(cp, px, s_ascii);
+        if (x + w > max_w && x > 0) { row++; x = 0; gx = x0; }
+        int g = base + row;
+        if (g >= top_row) {
+            int y = y0 + (g - top_row) * lh;
+            if (y + lh <= y_limit) sub_draw_cp(gx, y, color, px, s_ascii, cp);
         }
-        return;
+        x += w;
+        gx += w;
     }
-    int n = 0;
-    {
-        const unsigned char *p = p0;
-        while (*p) { utf8_next(&p); n++; }
-    }
-    if (n < 1) return;
-    int start = tick % n;
-    const unsigned char *ps = p0;
-    for (int i = 0; i < start && *ps; i++) utf8_next(&ps);
-    int x = x0, limit = x0 + max_w, done = 0;
-    for (int pass = 0; pass < 2 && !done; pass++) {
-        const unsigned char *q = (pass == 0) ? ps : p0;
-        const unsigned char *end = (pass == 0) ? NULL : ps;
-        while (*q) {
-            if (pass == 1 && q >= end) break; /* 第二趟画到起点前为止, 首尾接续 */
-            const unsigned char *nxt = q;
-            uint32_t cp = utf8_next(&nxt);
-            int w = sub_char_w(cp, px, s_ascii);
-            if (x + w > limit) { done = 1; break; }
-            sub_draw_cp(x, y, color, px, s_ascii, cp);
-            x += w;
-            q = nxt;
-        }
-    }
+    return row + 1;
 }
 
 /* 居中单行中文提示：水平/垂直居中于 [y0,y1) 区域 */
@@ -525,11 +495,13 @@ static void status_sair(char *out, int n)
 
 /* ---- subtitle buffer ----
  * 多行历史: sair 打字机每次推当前句前缀; 同一句的前缀扩展更新最后一行, 新句另起一行,
- * 保留最近 SUB_HIST 行(显示时取屏幕能容纳的行数), 上一行不再被新句立即覆盖。 */
+ * 保留最近 SUB_HIST 行; 显示时按宽度自动折行取最近若干视觉行, 上一行不立即清除。
+ * 清屏(空文本/0x231)延迟执行, 避免 listening/自动隐藏时立刻跳回等待提示、文字没看完。 */
 #define SUB_HIST 8
+#define SUB_CLEAR_DELAY_MS 20000
 static char g_sub[SUBTITLE_MAX + 1];          /* 最新一行(活动检测/等待提示判断用) */
 static char g_sub_lines[SUB_HIST][SUBTITLE_MAX + 1];
-static uint64_t g_sub_line_t0[SUB_HIST];     /* 每行写入时刻(滚动从头开始) */
+static uint64_t g_sub_clear_at = 0;          /* 待执行清屏时刻(0=无) */
 static int g_sub_n = 0;
 static uint64_t mono_ms(void);
 static volatile int g_sub_dirty = 0;
@@ -555,10 +527,11 @@ static int handle_msg(unsigned char *buf, int n)
                 memcpy(g_sub, txt, l);
                 g_sub[l] = 0;
                 if (l == 0) {
-                    g_sub_n = 0;
-                    g_sub_lines[0][0] = 0;
+                    /* 空文本清屏: 延迟执行, 保留历史行让用户看完 */
+                    if (g_sub_n > 0) g_sub_clear_at = mono_ms() + SUB_CLEAR_DELAY_MS;
                 } else {
                     int merged = 0;
+                    g_sub_clear_at = 0; /* 新字幕到达, 取消挂起的清屏 */
                     if (g_sub_n > 0) {
                         char *last = g_sub_lines[g_sub_n - 1];
                         size_t ll = strlen(last);
@@ -573,13 +546,10 @@ static int handle_msg(unsigned char *buf, int n)
                         if (g_sub_n >= SUB_HIST) {
                             memmove(g_sub_lines[0], g_sub_lines[1],
                                     sizeof(g_sub_lines[0]) * (SUB_HIST - 1));
-                            memmove(g_sub_line_t0, g_sub_line_t0 + 1,
-                                    sizeof(g_sub_line_t0[0]) * (SUB_HIST - 1));
                             g_sub_n = SUB_HIST - 1;
                         }
                         memcpy(g_sub_lines[g_sub_n], txt, (size_t)l);
                         g_sub_lines[g_sub_n][l] = 0;
-                        g_sub_line_t0[g_sub_n] = mono_ms();
                         g_sub_n++;
                     }
                 }
@@ -592,11 +562,9 @@ static int handle_msg(unsigned char *buf, int n)
         } else if (magic == 0x231) {
             pthread_mutex_lock(&g_sub_lock);
             g_sub[0] = 0;
-            g_sub_n = 0;
-            g_sub_lines[0][0] = 0;
-            g_sub_dirty = 1;
+            if (g_sub_n > 0) g_sub_clear_at = mono_ms() + SUB_CLEAR_DELAY_MS;
             pthread_mutex_unlock(&g_sub_lock);
-            logmsg("subtitle cleared (session end)");
+            logmsg("subtitle clear request (delayed)");
             return 1;
         }
     }
@@ -1296,14 +1264,10 @@ static void draw_ui(void)
     int next_page = 1 - cur_page;
     g_fb = (uint16_t *)((char *)m + next_page * FB_BYTES);
 
-    char sub[SUBTITLE_MAX + 1];
     char sub_lines[SUB_HIST][SUBTITLE_MAX + 1];
-    uint64_t sub_t0[SUB_HIST];
     int sub_n;
     pthread_mutex_lock(&g_sub_lock);
-    memcpy(sub, g_sub, SUBTITLE_MAX + 1);
     memcpy(sub_lines, g_sub_lines, sizeof(sub_lines));
-    memcpy(sub_t0, g_sub_line_t0, sizeof(sub_t0));
     sub_n = g_sub_n;
     g_sub_dirty = 0;
     pthread_mutex_unlock(&g_sub_lock);
@@ -1319,7 +1283,7 @@ static void draw_ui(void)
         draw_saver();
         goto present;
     }
-    gb_ensure(zone_scale(sub[0] ? Z_SUB : Z_WAIT));
+    gb_ensure(zone_scale(sub_n > 0 ? Z_SUB : Z_WAIT));
     bg_render();
 
     time_t now = time(NULL);
@@ -1359,17 +1323,20 @@ static void draw_ui(void)
 
     if (sub_n > 0) {
         int px = zone_scale(Z_SUB);
+        int s_ascii = (px + 3) / 7;
+        if (s_ascii < 1) s_ascii = 1;
         int lh = sub_line_h(px);
         int max_lines = (440 - 216) / lh;
         if (max_lines < 1) max_lines = 1;
-        int first = sub_n > max_lines ? sub_n - max_lines : 0;
-        uint64_t now_ms = mono_ms();
         zone_apply(Z_SUB);
-        for (int i = first; i < sub_n; i++) {
-            int tick = (int)((now_ms - sub_t0[i]) / SUB_SCROLL_STEP_MS);
-            fb_subtitle_line(40, 216 + (i - first) * lh, UI_W - 80,
-                             zone_color(Z_SUB), px, sub_lines[i], tick);
-        }
+        uint16_t c = zone_color(Z_SUB);
+        int total = 0;
+        for (int i = 0; i < sub_n; i++)
+            total += sub_flow(40, 216, UI_W - 80, 440, lh, c, px, s_ascii, sub_lines[i], 0, 1 << 30);
+        int top_row = total > max_lines ? total - max_lines : 0;
+        int base = 0;
+        for (int i = 0; i < sub_n; i++)
+            base += sub_flow(40, 216, UI_W - 80, 440, lh, c, px, s_ascii, sub_lines[i], base, top_row);
     } else {
         const char *hint = "点按顶部触摸或智伴智伴语音唤醒";
         zone_apply(Z_WAIT);
@@ -1427,18 +1394,21 @@ present:
     close(fd);
 }
 
-/* 是否有超宽字幕行需要滚动(驱动主循环连续重绘) */
-static int sub_has_scroll(void)
+/* 清屏延迟到期后执行真正的清屏(回到等待提示) */
+static void sub_clear_tick(void)
 {
-    int px = zone_scale(Z_SUB);
-    int s_ascii = (px + 3) / 7;
-    if (s_ascii < 1) s_ascii = 1;
-    int r = 0;
+    int due = 0;
     pthread_mutex_lock(&g_sub_lock);
-    for (int i = 0; i < g_sub_n; i++)
-        if (sub_measure(g_sub_lines[i], px, s_ascii) > UI_W - 80) { r = 1; break; }
+    if (g_sub_clear_at && mono_ms() >= g_sub_clear_at) {
+        g_sub_clear_at = 0;
+        g_sub_n = 0;
+        g_sub_lines[0][0] = 0;
+        g_sub[0] = 0;
+        g_sub_dirty = 1;
+        due = 1;
+    }
     pthread_mutex_unlock(&g_sub_lock);
-    return r;
+    if (due) logmsg("subtitle cleared (delayed)");
 }
 
 static void *ui_thread(void *arg)
@@ -1453,6 +1423,7 @@ static void *ui_thread(void *arg)
         if ((ticks++ % 25) == 0) { bg_mkdir_if_card(); saver_rescan(); }
         standby_reload_if_changed();
         health_tick();
+        sub_clear_tick();
         int vchg = vol_osd_poll();
         int vol_evt = g_vol_evt; /* 仅新音量事件算操作，OSD 到期不算 */
         g_vol_evt = 0;
@@ -1469,14 +1440,16 @@ static void *ui_thread(void *arg)
             /* 非空闲状态视为正在交互，不进入待机 */
             if (strcmp(curst, "STATE:IDLE") != 0 && strcmp(curst, "STATE:-") != 0) active = 1;
             char cs[SUBTITLE_MAX + 1];
+            int sub_pending;
             pthread_mutex_lock(&g_sub_lock);
             memcpy(cs, g_sub, sizeof(cs));
+            sub_pending = (g_sub_clear_at != 0);
             pthread_mutex_unlock(&g_sub_lock);
             if (strcmp(cs, prev_sub) != 0) {
                 memcpy(prev_sub, cs, sizeof(cs));
                 active = 1;
             }
-            if (cs[0]) active = 1; /* 有字幕显示中不进入待机 */
+            if (cs[0] || sub_pending) active = 1; /* 有字幕显示中不进入待机 */
         }
         int need = vchg;
         if (active) {
@@ -1520,7 +1493,7 @@ static void *ui_thread(void *arg)
             logmsg("saver next idx=%d/%d order=%s", g_saver_idx, g_saver_count, g_saver_rand ? "rand" : "seq");
             need = 1;
         }
-        if (now != last_sec || g_sub_dirty || need || sub_has_scroll()) {
+        if (now != last_sec || g_sub_dirty || need) {
             last_sec = now;
             draw_ui();
         }
