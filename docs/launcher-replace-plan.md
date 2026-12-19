@@ -723,3 +723,9 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   - 重启后（20:52）立即回到 Slab 7688K / SUnreclaim 5224K / maxblk 4096K / Cached 15208K → 运行期累积、重启可清零；sair heap 三天仅 +~500K，非主因。
 - 初步判断：疑似 music_player 拉流路径（HLS 分段/连接缓冲）内核 slab 只增不减 + 内存碎片化，吃光余量后 sair 申请内存失败退出；Cached 下降是压力下页缓存回收，属正常反应。
 - 待验证（晚点做）：点播前/持续播放数分钟/停播后对比 `/proc/slabinfo` 与 `/proc/meminfo`，定位增长的具体 slab cache；确认后再决定修 music_player 路径或做缓解（低内存自动重启/定时重启）。
+
+## 38. 裁剪器支持竖版照片缩小填充黑边（2026-12-19）
+
+- 之前 minScale=cover（必须铺满 5:3），竖版照片无法缩小，左右被裁掉。
+- 现改动（`app.js?v=124`）：`minScale=contain`（完整显示），初始/重置仍为 `cover`（铺满）；滑块以 cover=1 计，可下拉到 contain/cover（竖版约 0.3）以缩小；`_cropClamp` 在图片小于画面时居中；导出 `confirmBgCrop` 先填黑底，只绘制可视区与图片交集（其余保持黑边）。提示文案同步。
+- 实测（Playwright 300×600 竖图）：打开 scale=1.96(cover)，滑块拉到 min 后 scale=0.587 居中 offX=206；导出 BMP 左/右边缘 RGB(0,0,0)、中心 RGB(220,60,60)。测试照片已删。OECT 已部署重启。
