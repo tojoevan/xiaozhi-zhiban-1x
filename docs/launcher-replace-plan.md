@@ -649,3 +649,5 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
 ## 39. 扩充电台列表（2026-12-19）
 
 - 本机 28s 稳定测试（TS 分片、绝对地址、0 失败）后 `RADIO_STATIONS` 新增 5 台（`app.js v100`，共 13 台）：江苏音乐广播 PlayFM 89.7（`jsmusic`）、江苏文艺广播（`jsart`）、1分钟推理（`tuili`）、947爱乐厅·中国现场（`classic947`）、中国之声（`zgzs`）。测试与备选详表见 `docs/online-radio.md`。
+
+- 追加（§39 续，`app.js v101`，共 20 台）：历史档案、主播读经典、好学电台、巴赫电台、刑警803、上海纪实·文化中国（均阿基米德 rscdn，TS 35KB/5s），广西文艺广播 FM950（bbrtv，TS 35KB/4s）；均本机 20s 0 失败。详表见 `docs/online-radio.md`。

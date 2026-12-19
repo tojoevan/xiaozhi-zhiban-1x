@@ -37,7 +37,14 @@ var RADIO_STATIONS = [
     { id: 'jsart', name: '江苏文艺广播', region: '文艺', rate: '江苏广播 · HLS', url: 'http://lzlive.vojs.cn/pL6NkZo/92/live.m3u8' },
     { id: 'tuili', name: '1分钟推理', region: '故事 · 推理', rate: '阿基米德 · HLS', url: 'https://rscdn.ajmide.com/r_3183/nglive_3183.m3u8' },
     { id: 'classic947', name: '947爱乐厅 · 中国现场', region: '古典音乐', rate: '上海广播 · HLS', url: 'https://rscdn.ajmide.com/r_3829/nglive_3829.m3u8' },
-    { id: 'zgzs', name: '中国之声', region: '新闻', rate: '央广 · HLS', url: 'https://ngcdn002.cnr.cn/live/zgzs/index.m3u8' }
+    { id: 'zgzs', name: '中国之声', region: '新闻', rate: '央广 · HLS', url: 'https://ngcdn002.cnr.cn/live/zgzs/index.m3u8' },
+    { id: 'history', name: '历史档案', region: '历史', rate: '阿基米德 · HLS', url: 'https://rscdn.ajmide.com/r_3179/nglive_3179.m3u8' },
+    { id: 'readclassic', name: '主播读经典', region: '文学', rate: '阿基米德 · HLS', url: 'https://rscdn.ajmide.com/r_3169/nglive_3169.m3u8' },
+    { id: 'haoxue', name: '好学电台', region: '知识', rate: '阿基米德 · HLS', url: 'https://rscdn.ajmide.com/r_3844/nglive_3844.m3u8' },
+    { id: 'bach', name: '巴赫电台', region: '古典音乐', rate: '阿基米德 · HLS', url: 'https://rscdn.ajmide.com/r_3146/nglive_3146.m3u8' },
+    { id: 'xj803', name: '刑警803', region: '广播剧 · 侦探', rate: '阿基米德 · HLS', url: 'https://rscdn.ajmide.com/r_3827/ng3827.m3u8' },
+    { id: 'wenhua', name: '上海纪实 · 文化中国', region: '文化', rate: '阿基米德 · HLS', url: 'https://rscdn.ajmide.com/r_3171/nglive_3171.m3u8' },
+    { id: 'gxart', name: '广西文艺广播 FM950', region: '音乐 · 文艺', rate: '广西广播 · HLS', url: 'https://stream.bbrtv.com:10443/hls/rCjJ4Y1MR/rCjJ4Y1MR_live.m3u8' }
 ];
 
 /* 设备助手固件内置 MCP 工具（与 sair mcp_handler.c 同步维护，只读参考） */

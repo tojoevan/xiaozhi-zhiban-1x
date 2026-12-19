@@ -94,3 +94,16 @@
 - ✅ **中国之声**（央广）`https://ngcdn002.cnr.cn/live/zgzs/index.m3u8`：TS 64KB/10s（直连 ngcdn，非 wssession 变体）。
 - 未加入（同批测通但优先级低/同质）：江苏新闻广播 `5Fo8mMX`、江苏经典流行音乐 `2wtSfrS`、江苏交通广播 `4TaHTeL`（均 lzlive TS 7.5s）；阿基米德 947爱乐厅·欧洲现场 `r_3830`（TS 35KB/5s）；中国交通广播 `gsgljtgb`、音乐之声 `yyzs`、经济之声 `jjzs`（ngcdn TS 64KB/10s）；CRI 中文环球 `sk.cri.cn/hyhq.m3u8`、南海之声 `nhzs.m3u8`、环球资讯 `905.m3u8`（TS 64KB/3s）。
 - 排除：BRTV rbc.cn 系（TS 但分片 1s、11–16KB，请求过密）；山东生活广播 iqilu master 后继分片 0KB；qtfm/ls-hw 系（协议相对地址不解析）。
+
+## 2026-12-19 13:40 继续搜索（文化/历史/知识/广播剧，本机验证）
+
+扩大 radio-browser 抓取（countrycode=CN 共 1200 条，剔除 qtfm/qingting 协议相对源）后，对本批 10 个候选做 20s 稳定测试（TS 分片、绝对地址、0 失败）并加入 `RADIO_STATIONS`（`app.js v101`，共 20 台）：
+- ✅ **历史档案** `https://rscdn.ajmide.com/r_3179/nglive_3179.m3u8`（阿基米德 TS 35KB/5s）
+- ✅ **主播读经典** `https://rscdn.ajmide.com/r_3169/nglive_3169.m3u8`（同上）
+- ✅ **好学电台** `https://rscdn.ajmide.com/r_3844/nglive_3844.m3u8`（同上）
+- ✅ **巴赫电台** `https://rscdn.ajmide.com/r_3146/nglive_3146.m3u8`（同上）
+- ✅ **刑警803** `https://rscdn.ajmide.com/r_3827/ng3827.m3u8`（同上，注意路径无 `live`）
+- ✅ **上海纪实 · 文化中国** `https://rscdn.ajmide.com/r_3171/nglive_3171.m3u8`（同上）
+- ✅ **广西文艺广播 FM950** `https://stream.bbrtv.com:10443/hls/rCjJ4Y1MR/rCjJ4Y1MR_live.m3u8`（广西广播 TS 35KB/4s）
+- 测通留作备选：听·昆曲 `r_3115`、听·京剧 `r_3106`、听·沪剧 `r_3103`、听·黄梅戏 `r_3114`、乐游广播 `r_3834`、军事新闻 `r_3124`、台海新闻 `r_3133`（均阿基米德 TS 35KB/5s）；哈尔滨音乐广播 `stream.hrbtv.net/yypl/playlist.m3u8`（TS 25KB/4s，有 1 次超时，不稳）。
+- 排除：云南音乐广播 `gbw.ynradio.cn`（HLS 分片 ID3 头含 MP3/AAC 帧，非 TS/非 ADTS，设备不经验证不用）；qtfm/qingting 系仍为协议相对地址；央视/卫视伴音类为视频 HLS 选音轨同格式但与本设备定位偏离，未测。
