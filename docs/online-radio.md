@@ -45,3 +45,11 @@
 3. **面板入口已加（xwebd 1.6.3 + 面板「助手管理」页「电台 / 点播」卡）**：`POST /api/assistant/media/play`（body `{"url":"http://..."}`，xwebd 校验 http(s) 前缀并补 `live://`）、`POST /api/assistant/media/stop`；面板经 `/api/assistant/media/play|stop` 代理，电台列表在 `panel/static/app.js` 的 `RADIO_STATIONS`（换台只改这里）。实测播放/停止/非法 URL 400 与面板代理均通过。
 4. 流地址由蜻蜓 FM 托管、频道 5056 不可控，建议做成可配置 URL 列表，换台只改列表。
 5. 版本号：build.sh 会自动 patch+1（写入 `.version`），本轮 4.1.10 构建进位成 **4.2.0**。
+
+## 2026-12-19 卡顿定位与换源（官方 HLS）
+
+- **现象**：用户反馈电台播放"好卡顿"；面板 12:20 日志见连续 播放→重播→停止→播放（12:20:07/18/21/22）。
+- **定位**：蜻蜓 `lhttp.qingting.fm/live/5056/64k.mp3` 上游抖动严重——设备侧逐秒采样 wlan0 收包：正常时 12KB/s 突发，但每 1–2 分钟出现 2–4 秒零收包；连接约 7 分钟后完全停流但连接未断、music_player 空转（`/proc/net/tcp` 仍 ESTABLISHED、0x1CC 心跳消失）。同源在本机、47.110.153.9、67.215.237.94 三地实测均有 5–25 秒超时/断连（非设备 WiFi 问题：信号 -32dBm、retry 0）。
+- **换源**：改用江苏广播官方 HLS `http://lzlive.vojs.cn/Hd2hIgM/92/live.m3u8?`（金陵之声 FM99.7，HLS TS 分片约 73KB/6–7.5s ≈ 80kbps）。原生 `music_player` **直接支持 HLS**，无需改 sair/xwebd。
+- **实测**：设备播放后逐秒采样 30s：每 6 秒到达 1 个 ~78KB 分片，music_player 解码 CPU 稳定 4–8 ticks/s 无断档，audio_service CPU 连续，0x1CC 每秒持续；HLS 清单与分片在电脑侧 0.1–0.3s 返回（对比蜻蜓频繁 3s 超时）。
+- **改动**：`panel/static/app.js` `RADIO_STATIONS` 金陵之声 URL 换为官方 HLS（`app.js v92`）；文档同步。

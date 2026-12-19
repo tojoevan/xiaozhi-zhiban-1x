@@ -21,9 +21,10 @@ var S = {
     radio: { current: null, busy: false }  /* 电台点播: current=RADIO_STATIONS[].id */
 };
 
-/* 在线电台列表（sair play_url 受控入口, 仅 http:// 流; 换台只改这里） */
+/* 在线电台列表（sair play_url 受控入口, 仅 http:// 流; 换台只改这里）
+ * 金陵之声改用江苏广播官方 HLS：蜻蜓 64k mp3 源上游频繁停顿/断流导致卡顿（2026-12-19 实测） */
 var RADIO_STATIONS = [
-    { id: 'jinling', name: '金陵之声 FM99.7', region: '南京', rate: '64kbps', url: 'http://lhttp.qingting.fm/live/5056/64k.mp3' }
+    { id: 'jinling', name: '金陵之声 FM99.7', region: '南京', rate: '官方直播', url: 'http://lzlive.vojs.cn/Hd2hIgM/92/live.m3u8?' }
 ];
 
 /* 设备助手固件内置 MCP 工具（与 sair mcp_handler.c 同步维护，只读参考） */

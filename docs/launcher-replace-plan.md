@@ -591,3 +591,11 @@ printf 'x' >/tmp/DISABLE_B && curl -s -X POST "http://192.168.1.19:8080/api/uplo
   3. 再次 `deploy` 回到 v1.0.0（pid 3716），`.bak` 仍为旧版 86b4。
   4. sair 上传/下载 md5 校验路径单独验证（上传 977640B 后回读 md5 一致 → 清理 `/var/upgrade/sair_new`，未触发升级）。
 - **踩坑**：telnet 输出去 echo/解析失败（无 stty、命令含 `&` 时 `&;` 语法错）→ 已改临时文件+HTTP 读回；部署命令不能 `mv` 覆盖 `launcher_new`（会换 inode，bind 仍挂旧 inode）。
+
+---
+
+## 32. 电台卡顿换源为官方 HLS（2026-12-19，实测）
+
+- **根因**：蜻蜓 64k mp3 上游频繁停顿/断流（三地实测 5–25s 超时；设备侧 2–4s 零收包、约 7 分钟后停流不重连）。
+- **修复**：`RADIO_STATIONS` 金陵之声改用江苏广播官方 HLS `http://lzlive.vojs.cn/Hd2hIgM/92/live.m3u8?`（`app.js v92`）；`music_player` 原生支持 HLS，sair/xwebd 无需改动。
+- **实测**：设备侧 30s 逐秒采样：每 6s 拉取 ~78KB TS 分片、解码 tick 连续 4–8/s、0x1CC 每秒持续，无停顿。
